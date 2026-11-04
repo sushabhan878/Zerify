@@ -84,6 +84,18 @@ export class ApplicationService {
     const payload = await this.buildApplicationEventPayload(applicationId, actor);
 
     return this.prisma.$transaction(async (tx) => {
+      if (payload?.campaignId) await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${payload.campaignId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM campaign_applications WHERE id = ${applicationId} FOR UPDATE`;
+      const current = await tx.campaignApplication.findUniqueOrThrow({ where: { id: applicationId } });
+      if (!['APPLIED', 'UNDER_REVIEW', 'SHORTLISTED', 'OFFER_SENT'].includes(current.status)) {
+        throw new BadRequestException('This application is no longer accepting changes');
+      }
+      if (current.status === 'OFFER_SENT' && !['REJECTED', 'WITHDRAWN'].includes(status)) {
+        throw new BadRequestException('Respond to the pending offer before changing application status');
+      }
+      if (['REJECTED', 'WITHDRAWN'].includes(status)) {
+        await tx.campaignOffer.updateMany({ where: { applicationId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
+      }
       const updated = await tx.campaignApplication.update({
         where: { id: applicationId },
         data: { status, ...extra },
@@ -210,8 +222,13 @@ export class ApplicationService {
         if (!['OPEN', 'FILLING', 'ACTIVE'].includes(currentCampaign.status) || currentCampaign.applicationsClosedAt) {
           throw new BadRequestException('Campaign is no longer open for applications');
         }
-        const application = await tx.campaignApplication.create({
-          data: {
+        const currentApplication = await tx.campaignApplication.findUnique({ where: {
+          campaignId_socialAccountId: { campaignId, socialAccountId: socialAccount.id },
+        } });
+        if (currentApplication && currentApplication.status !== ApplicationStatus.WITHDRAWN) {
+          throw new ConflictException('You have already applied to this campaign with this social account');
+        }
+        const data = {
             campaign: { connect: { id: campaignId } },
             influencerProfile: { connect: { id: influencerProfile.id } },
             socialAccount: { connect: { id: socialAccount.id } },
@@ -224,13 +241,17 @@ export class ApplicationService {
             matchSnapshot: matchData as any,
             profileSnapshot: profileSnapshot as any,
             submittedAt: new Date(),
-          },
-          include: {
+          };
+        const include = {
             campaign: { include: { brandProfile: true } },
             influencerProfile: true,
             socialAccount: true,
-          },
-        });
+          };
+        const application = currentApplication
+          ? await tx.campaignApplication.update({ where: { id: currentApplication.id }, data: {
+              ...data, withdrawnAt: null, rejectedAt: null, reviewedAt: null, reviewedBy: null, reviewNotes: null,
+            }, include })
+          : await tx.campaignApplication.create({ data, include });
 
         if (brandUserId) {
           try {
@@ -375,7 +396,10 @@ export class ApplicationService {
     };
   }
 
-  async listApplicationsForCampaign(campaignId: string, status?: ApplicationStatus) {
+  async listApplicationsForCampaign(campaignId: string, userId: string, status?: ApplicationStatus) {
+    const owned = await this.prisma.campaign.findUnique({ where: { id: campaignId }, select: { brandProfile: { select: { userId: true } } } });
+    if (!owned) throw new NotFoundException('Campaign not found');
+    if (owned.brandProfile.userId !== userId) throw new ForbiddenException('Only the campaign owner can view applications');
     const applications = await this.repository.listApplicationsForCampaign(campaignId, status);
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: campaignId },
@@ -516,10 +540,13 @@ export class ApplicationService {
     return this.repository.listApplicationsForInfluencer(influencerProfile.id);
   }
 
-  async getApplicationDetails(applicationId: string) {
+  async getApplicationDetails(applicationId: string, userId: string) {
     const application = await this.repository.findApplicationById(applicationId);
     if (!application) {
       throw new NotFoundException('Application not found');
+    }
+    if (application.campaign.brandProfile.userId !== userId && application.influencerProfile.userId !== userId) {
+      throw new ForbiddenException('You cannot view this application');
     }
     return application;
   }
@@ -547,7 +574,16 @@ export class ApplicationService {
     );
   }
 
+  private async assertApplicationOwner(applicationId: string, userId: string) {
+    const application = await this.repository.findApplicationById(applicationId);
+    if (!application) throw new NotFoundException('Application not found');
+    if (application.campaign.brandProfile.userId !== userId) throw new ForbiddenException('Only the campaign owner can manage applications');
+    if (['DELETED', 'CANCELLED', 'COMPLETED'].includes(application.campaign.status)) throw new BadRequestException('Campaign is no longer accepting application changes');
+    return application;
+  }
+
   async reviewApplication(applicationId: string, reviewedBy: string, notes?: string) {
+    await this.assertApplicationOwner(applicationId, reviewedBy);
     return this.updateStatusWithEvent(
       applicationId,
       ApplicationStatus.UNDER_REVIEW,
@@ -557,7 +593,8 @@ export class ApplicationService {
     );
   }
 
-  async shortlistApplication(applicationId: string) {
+  async shortlistApplication(applicationId: string, userId: string) {
+    await this.assertApplicationOwner(applicationId, userId);
     return this.updateStatusWithEvent(
       applicationId,
       ApplicationStatus.SHORTLISTED,
@@ -567,7 +604,8 @@ export class ApplicationService {
     );
   }
 
-  async rejectApplication(applicationId: string, reviewNotes?: string) {
+  async rejectApplication(applicationId: string, userId: string, reviewNotes?: string) {
+    await this.assertApplicationOwner(applicationId, userId);
     return this.updateStatusWithEvent(
       applicationId,
       ApplicationStatus.REJECTED,

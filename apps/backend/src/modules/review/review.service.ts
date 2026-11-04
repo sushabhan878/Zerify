@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SubmitReviewDto } from './dto/submit-review.dto';
@@ -13,6 +14,9 @@ export class ReviewService {
   constructor(private readonly prisma: PrismaService) {}
 
   async submitReview(userId: string, dto: SubmitReviewDto) {
+    if (!dto.ratings?.length || new Set(dto.ratings.map(r => r.questionId)).size !== dto.ratings.length) {
+      throw new BadRequestException('Provide at least one rating, with no duplicate questions');
+    }
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: dto.campaignId },
       include: {
@@ -46,6 +50,10 @@ export class ReviewService {
     }
 
     if (dto.reviewType === 'BRAND_TO_INFLUENCER') {
+      if (campaign.brandProfile.userId !== userId) {
+        throw new ForbiddenException('Only the campaign owner can review its creators');
+      }
+      if (dto.revieweeBrandId) throw new BadRequestException('A creator review cannot target a brand');
       if (user.role !== 'BRAND') {
         throw new BadRequestException('Only brands can submit BRAND_TO_INFLUENCER reviews');
       }
@@ -61,6 +69,9 @@ export class ReviewService {
     }
 
     if (dto.reviewType === 'INFLUENCER_TO_BRAND') {
+      if (dto.revieweeInfluencerId || (dto.revieweeBrandId && dto.revieweeBrandId !== campaign.brandProfileId)) {
+        throw new BadRequestException('Review the brand associated with this campaign');
+      }
       if (user.role !== 'INFLUENCER') {
         throw new BadRequestException('Only influencers can submit INFLUENCER_TO_BRAND reviews');
       }

@@ -269,7 +269,7 @@ export default function ShortlistsSection() {
       }
       return 0;
     });
-  }, [filteredApplications, sortBy]);
+  }, [filteredApplications, sortBy, convert]);
 
   // Paginated applications
   const totalPages = Math.ceil(sortedApplications.length / pageSize) || 1;

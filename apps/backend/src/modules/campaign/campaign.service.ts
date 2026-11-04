@@ -223,12 +223,26 @@ export class CampaignService {
     return this.repository.listCampaignsByBrand(brandProfile.id);
   }
 
-  async getCampaignDetails(campaignId: string) {
+  async getCampaignDetails(campaignId: string, userId?: string) {
     const campaign = await this.repository.findCampaignById(campaignId);
     if (!campaign) {
       throw new NotFoundException('Campaign not found');
     }
-    return campaign;
+    if (userId && campaign.brandProfile.userId === userId) return campaign;
+    const ownParticipation = userId ? campaign.participants.filter(p => p.influencerProfile.userId === userId) : [];
+    if (!['OPEN', 'FILLING', 'ACTIVE', 'COMPLETED', 'PAUSED'].includes(campaign.status) && !ownParticipation.length) {
+      throw new NotFoundException('Campaign not found');
+    }
+    const { brandProfile, applications, participants, ...publicCampaign } = campaign;
+    return {
+      ...publicCampaign,
+      brandProfile: {
+        id: brandProfile.id, companyName: brandProfile.companyName, logoUrl: brandProfile.logoUrl,
+        website: brandProfile.website, industry: brandProfile.industry, location: brandProfile.location,
+        description: brandProfile.description,
+      },
+      applications: [], participants: ownParticipation,
+    };
   }
 
   async updateCampaign(campaignId: string, dto: UpdateCampaignDto) {
@@ -298,45 +312,27 @@ export class CampaignService {
   }
 
   async startCampaign(campaignId: string) {
-    const campaign = await this.repository.findCampaignById(campaignId);
-    if (!campaign) {
-      throw new NotFoundException('Campaign not found');
-    }
-
-    if (campaign.status === CampaignStatus.DELETED || campaign.status === CampaignStatus.CANCELLED) {
-      throw new BadRequestException(`Cannot start a ${campaign.status.toLowerCase()} campaign`);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const updatedCampaign = await tx.campaign.update({
-        where: { id: campaignId },
-        data: {
-          status: CampaignStatus.ACTIVE,
-          startDate: campaign.startDate || new Date(),
-        },
-      });
-
-      // Activate confirmed participants and their deliverables
-      await tx.campaignParticipant.updateMany({
-        where: { campaignId, status: 'CONFIRMED' },
-        data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() },
-      });
-
-      const confirmedParticipants = await tx.campaignParticipant.findMany({
-        where: { campaignId },
-        select: { id: true },
-      });
-
-      const participantIds = confirmedParticipants.map((p) => p.id);
-      if (participantIds.length > 0) {
-        await tx.participantDeliverable.updateMany({
-          where: { participantId: { in: participantIds }, status: 'PENDING' },
-          data: { status: 'IN_PROGRESS' },
-        });
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${campaignId} FOR UPDATE`;
+      const campaign = await tx.campaign.findUnique({ where: { id: campaignId } });
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      if (campaign.status === CampaignStatus.ACTIVE) return campaign;
+      if (!['OPEN', 'FILLING', 'PAUSED'].includes(campaign.status)) {
+        throw new BadRequestException(`Cannot start a ${campaign.status.toLowerCase()} campaign`);
       }
-
+      const updatedCampaign = await tx.campaign.update({ where: { id: campaignId }, data: {
+        status: CampaignStatus.ACTIVE, startDate: campaign.startDate || new Date(),
+      } });
+      await tx.campaignParticipant.updateMany({
+        where: { campaignId, status: 'CONFIRMED' }, data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() },
+      });
+      const active = await tx.campaignParticipant.findMany({
+        where: { campaignId, status: 'PARTICIPANT_ACTIVE' }, select: { id: true },
+      });
+      if (active.length) await tx.participantDeliverable.updateMany({
+        where: { participantId: { in: active.map(p => p.id) }, status: 'PENDING' }, data: { status: 'IN_PROGRESS' },
+      });
       return updatedCampaign;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 }
-

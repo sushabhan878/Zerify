@@ -12,6 +12,8 @@ export interface BrandPartnerResponse {
   location?: string;
   totalDeals: number;
   totalPaid: string;
+  paidByCurrency?: Array<{ currency: string; amount: number }>;
+  paidCurrency?: string;
   rawTotalPaid: number;
   lastWorked: string;
   contactPerson: string;

@@ -14,7 +14,7 @@ describe('deliverable rules', () => {
   });
   it('normalizes tracking links for duplicate detection without claiming verification', () => {
     expect(normalizeSocialUrl('https://www.instagram.com/reel/abc/?utm_source=test#x', 'INSTAGRAM')).toEqual({
-      url: 'https://instagram.com/reel/abc', platform: 'INSTAGRAM', verificationStatus: 'MANUAL_REVIEW_REQUIRED',
+      url: 'https://instagram.com/reel/abc', platform: 'INSTAGRAM', contentType: 'REEL', verificationStatus: 'MANUAL_REVIEW_REQUIRED',
     });
     expect(normalizeSocialUrl('https://youtu.be/abc?si=foo').url).toBe('https://youtube.com/watch?v=abc');
     expect(normalizeSocialUrl('https://twitter.com/user/status/123').url).toBe('https://x.com/user/status/123');

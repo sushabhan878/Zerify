@@ -69,6 +69,17 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const handleLogout = useCallback(() => {
     localStorage.removeItem('zerify_token');
     localStorage.removeItem('zerify_user');
+    localStorage.removeItem('token');
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('zerify_') && (key.includes('cache') || key.includes('beneficiary') || key.includes('saved_upi'))) localStorage.removeItem(key);
+    }
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('zerify_')) sessionStorage.removeItem(key);
+    }
+    setUser(null);
+    setBrandProfile(null);
+    setInfluencerProfile(null);
+    document.cookie = 'token=; path=/; max-age=0; SameSite=Lax';
     document.cookie = 'zerify_token=; path=/; max-age=0; SameSite=Lax';
     window.dispatchEvent(new Event('zerify_auth_change'));
     router.push('/login');

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Users, RotateCcw } from 'lucide-react';
 import { getCreatorSlug } from '@/utils/dashboardRoutes';
@@ -100,7 +100,7 @@ export default function SavedCreatorsSection() {
     );
   }, [currency, rates]);
 
-  const fetchSavedCreators = async () => {
+  const fetchSavedCreators = useCallback(async () => {
     setIsLoading(true);
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
@@ -207,11 +207,11 @@ export default function SavedCreatorsSection() {
 
     setSavedCreators([]);
     setIsLoading(false);
-  };
+  }, [currency, rates]);
 
   useEffect(() => {
     fetchSavedCreators();
-  }, [currency, rates]);
+  }, [fetchSavedCreators]);
 
   // Reset page to 1 whenever filters, search or sort change
   useEffect(() => {

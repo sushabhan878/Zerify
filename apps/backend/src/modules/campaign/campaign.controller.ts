@@ -54,9 +54,10 @@ export class CampaignController {
   }
 
   @Get(':id')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get campaign details by ID' })
-  async getCampaignDetails(@Param('id') id: string) {
-    return this.campaignService.getCampaignDetails(id);
+  async getCampaignDetails(@Req() req: any, @Param('id') id: string) {
+    return this.campaignService.getCampaignDetails(id, req.user?.id);
   }
 
   @Patch(':id')

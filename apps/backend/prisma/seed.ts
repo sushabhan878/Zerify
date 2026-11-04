@@ -54,7 +54,6 @@ async function main() {
       influencer: {
         create: {
           handle: '@elena_ugc',
-          platform: 'TikTok',
           bio: 'Beauty & Lifestyle UGC Content Creator',
         },
       },

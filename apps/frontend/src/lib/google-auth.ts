@@ -43,27 +43,36 @@ declare global {
 /**
  * Loads the Google Identity Services SDK script dynamically
  */
+let googleScriptLoad: Promise<boolean> | undefined;
+
 function loadGoogleScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined') return resolve(false);
-    if (window.google?.accounts?.oauth2) return resolve(true);
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.google?.accounts?.oauth2) return Promise.resolve(true);
+  if (googleScriptLoad) return googleScriptLoad;
 
-    const existingScript = document.getElementById('google-gsi-script');
-    if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(true));
-      existingScript.addEventListener('error', () => resolve(false));
-      return;
-    }
-
+  googleScriptLoad = new Promise<boolean>(resolve => {
+    document.getElementById('google-gsi-script')?.remove();
     const script = document.createElement('script');
     script.id = 'google-gsi-script';
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    let settled = false;
+    const finish = (success: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      script.onload = null;
+      script.onerror = null;
+      if (!success) script.remove();
+      resolve(success);
+    };
+    const timeout = setTimeout(() => finish(false), 15000);
+    script.onload = () => finish(Boolean(window.google?.accounts?.oauth2));
+    script.onerror = () => finish(false);
     document.head.appendChild(script);
-  });
+  }).finally(() => { googleScriptLoad = undefined; });
+  return googleScriptLoad;
 }
 
 /**
@@ -151,59 +160,10 @@ async function fallbackGoogleAuth(
   options: { role?: 'BRAND' | 'INFLUENCER'; action?: 'login' | 'register' },
   errorHint?: string,
 ): Promise<GoogleAuthResult> {
-  const defaultEmail = options.role === 'BRAND' ? 'partner@zerifybrand.com' : 'creator@gmail.com';
-  const defaultName = options.role === 'BRAND' ? 'Brand Partner' : 'Google Creator';
-
-  const userEmail =
-    typeof window !== 'undefined'
-      ? window.prompt(
-          errorHint
-            ? `Google OAuth notice (${errorHint}). Enter your Google email to test Sign-In / Registration:`
-            : 'Enter your Google email address to authenticate:',
-          defaultEmail,
-        )
-      : defaultEmail;
-
-  if (!userEmail || !userEmail.trim()) {
-    return {
-      success: false,
-      error: 'Google sign-in was cancelled.',
-    };
-  }
-
-  const cleanEmail = userEmail.trim().toLowerCase();
-  const userName = cleanEmail.split('@')[0].replace(/[._-]/g, ' ');
-  const capitalizedName = userName.charAt(0).toUpperCase() + userName.slice(1);
-
-  try {
-    const res = await fetch(`${apiUrl}/auth/google`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: cleanEmail,
-        name: capitalizedName || defaultName,
-        avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(capitalizedName || 'Google')}`,
-        googleId: `google_${Date.now()}`,
-        role: options.role,
-        action: options.action,
-      }),
-    });
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const message = Array.isArray(data.message) ? data.message.join(', ') : data.message;
-      return {
-        success: false,
-        error: message || 'Google authentication error.',
-      };
-    }
-
-    return data;
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err.message || 'Server communication error during Google authentication.',
-    };
-  }
+  return {
+    success: false,
+    error: errorHint === 'access_denied'
+      ? 'Google sign-in was cancelled.'
+      : 'Google sign-in is unavailable. Please try again or sign in with your email and password.',
+  };
 }
-

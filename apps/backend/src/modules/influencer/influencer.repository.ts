@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SocialPlatform, SocialAccountStatus } from '@prisma/client';
 import { UpdateInfluencerProfileDto } from './dto/update-profile.dto';
@@ -27,7 +27,7 @@ export class InfluencerRepository {
 
     if (!profile) {
       const user = await this.prisma.user.findUnique({ where: { id: userId } });
-      if (user) {
+      if (user?.role === 'INFLUENCER') {
         profile = await this.prisma.influencerProfile.create({
           data: {
             userId: user.id,
@@ -53,53 +53,9 @@ export class InfluencerRepository {
     return profile;
   }
 
-  async findFirstProfile() {
-    let firstProfile = await this.prisma.influencerProfile.findFirst({
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            role: true,
-            socialAccounts: true,
-          },
-        },
-        pastDeliverables: true,
-        paymentDetails: true,
-      },
-    });
-
-    if (!firstProfile) {
-      let user = await this.prisma.user.findFirst({ where: { role: 'INFLUENCER' } });
-      if (!user) {
-        user = await this.prisma.user.findFirst();
-      }
-
-      if (user) {
-        firstProfile = await this.prisma.influencerProfile.create({
-          data: {
-            userId: user.id,
-            handle: `@${(user.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
-          },
-          include: {
-            user: {
-              select: {
-                id: true,
-                email: true,
-                name: true,
-                role: true,
-                socialAccounts: true,
-              },
-            },
-            pastDeliverables: true,
-            paymentDetails: true,
-          },
-        });
-      }
-    }
-
-    return firstProfile;
+  /** Private profile reads always require an explicit identity. */
+  async findFirstProfile(): Promise<never> {
+    throw new UnauthorizedException('An authenticated creator ID is required');
   }
 
   async updateProfile(userId: string, dto: UpdateInfluencerProfileDto) {
@@ -396,7 +352,7 @@ export class InfluencerRepository {
   }
 
   async findAllForDiscovery() {
-    return this.prisma.influencerProfile.findMany({
+    const profiles = await this.prisma.influencerProfile.findMany({
       include: {
         user: {
           select: {
@@ -420,9 +376,13 @@ export class InfluencerRepository {
       },
       orderBy: { updatedAt: 'desc' },
     });
+    return profiles.map(({ phoneCode, phoneNumber, dob, hearAboutUs, user, ...profile }) => ({
+      ...profile, user: { id: user.id, name: user.name, role: user.role, socialAccounts: user.socialAccounts },
+    }));
   }
 
   async getInfluencerAnalyticsData(userId?: string) {
+    if (!userId) throw new UnauthorizedException('Authentication required');
     let profile = userId
       ? await this.prisma.influencerProfile.findUnique({
           where: { userId },
@@ -439,20 +399,7 @@ export class InfluencerRepository {
         })
       : null;
 
-    if (!profile) {
-      profile = await this.prisma.influencerProfile.findFirst({
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              role: true,
-            },
-          },
-        },
-      });
-    }
+    if (!profile) throw new NotFoundException('Influencer profile not found');
 
     const effectiveUserId = profile?.userId || userId;
     const influencerProfileId = profile?.id;

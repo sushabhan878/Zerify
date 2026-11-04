@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { CreditCard, PlusCircle, Loader2 } from 'lucide-react';
 import LinkedPaymentAccountCard from './subcomponents/LinkedPaymentAccountCard';
 import NoPaymentAccountsCard from './subcomponents/NoPaymentAccountsCard';
@@ -24,7 +24,7 @@ export default function PaymentSettingsTab({
   const [paymentDetails, setPaymentDetails] = useState<any>(null);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
 
-  const fetchPayoutDetails = async () => {
+  const fetchPayoutDetails = useCallback(async () => {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -72,11 +72,11 @@ export default function PaymentSettingsTab({
     } finally {
       setLoading(false);
     }
-  };
+  }, [initialData]);
 
   useEffect(() => {
     fetchPayoutDetails();
-  }, [initialData]);
+  }, [fetchPayoutDetails]);
 
   const handleOpenAddModal = () => {
     setIsLinkModalOpen(true);

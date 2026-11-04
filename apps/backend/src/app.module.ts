@@ -16,6 +16,8 @@ import { ReviewModule } from './modules/review/review.module';
 import { CurrencyModule } from './modules/currency/currency.module';
 import { MailModule } from './modules/mail/mail.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { SensitiveFieldsInterceptor } from './common/interceptors/sensitive-fields.interceptor';
 
 @Module({
   imports: [
@@ -42,7 +44,7 @@ import { BillingModule } from './modules/billing/billing.module';
     BillingModule,
   ],
   controllers: [AppController],
-  providers: [],
+  providers: [{ provide: APP_INTERCEPTOR, useClass: SensitiveFieldsInterceptor }],
 })
 export class AppModule {}
 

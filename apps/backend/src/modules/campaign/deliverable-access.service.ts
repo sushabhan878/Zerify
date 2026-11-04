@@ -28,8 +28,8 @@ export class DeliverableAccessService {
 
   assertActive(p: any) {
     if (
-      !['PARTICIPANT_ACTIVE', 'PARTICIPANT_COMPLETED'].includes(p.status) ||
-      !['OPEN', 'FILLING', 'ACTIVE', 'COMPLETED'].includes(p.campaign.status)
+      p.status !== 'PARTICIPANT_ACTIVE' ||
+      !['OPEN', 'FILLING', 'ACTIVE'].includes(p.campaign.status)
     ) {
       if (p.status === 'CONFIRMED') {
         throw new BadRequestException('Start the campaign first before working on deliverables');

@@ -42,9 +42,12 @@ export class SocialService implements OnModuleInit {
   ) { }
 
 
+  private syncTimer?: ReturnType<typeof setInterval>;
+
   onModuleInit() {
+    if (this.syncTimer) return;
     this.logger.log('Initializing automated 15-minute background real-time sync timer for connected social accounts...');
-    setInterval(() => {
+    this.syncTimer = setInterval(() => {
       this.logger.log('Running automated background sync cycle for all connected accounts...');
       this.syncAllConnectedAccounts().catch((err) => {
         this.logger.error('Error during automated background sync cycle:', err);
@@ -52,9 +55,15 @@ export class SocialService implements OnModuleInit {
     }, 15 * 60 * 1000);
   }
 
+  onModuleDestroy() {
+    if (this.syncTimer) clearInterval(this.syncTimer);
+    this.syncTimer = undefined;
+  }
+
   async syncAllConnectedAccounts(): Promise<void> {
     const accounts = await this.socialRepository.findAllConnectedAccounts();
     for (const acc of accounts) {
+      if ((acc.customData as any)?.isDemo || acc.accessToken === 'initial_registration_token' || acc.accessToken === 'placeholder_token') continue;
       this.syncAccountDetails(acc.id).catch((err) => {
         this.logger.error(`Error syncing account ${acc.id}:`, err);
       });

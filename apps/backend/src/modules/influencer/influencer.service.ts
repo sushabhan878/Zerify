@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, UnauthorizedException, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import { InfluencerRepository } from './influencer.repository';
@@ -91,6 +91,7 @@ export class InfluencerService {
   }
 
   async getProfile(userId?: string) {
+    if (!userId) throw new UnauthorizedException('Authentication required');
     const cacheKey = `influencer:profile:${userId || 'first'}`;
 
     try {
@@ -105,10 +106,6 @@ export class InfluencerService {
     let profile: any = null;
     if (userId) {
       profile = await this.influencerRepository.findByUserId(userId);
-    }
-
-    if (!profile) {
-      profile = await this.influencerRepository.findFirstProfile();
     }
 
     if (!profile) {
@@ -137,16 +134,8 @@ export class InfluencerService {
   }
 
   async updateProfile(userId: string | undefined, dto: UpdateInfluencerProfileDto) {
-    let targetUserId = userId;
-
-    if (!targetUserId) {
-      const firstProfile = await this.influencerRepository.findFirstProfile();
-      if (firstProfile) {
-        targetUserId = firstProfile.userId;
-      } else {
-        throw new NotFoundException('No target influencer profile found to update');
-      }
-    }
+    if (!userId) throw new UnauthorizedException('Authentication required');
+    const targetUserId = userId;
 
     try {
       await this.influencerRepository.updateProfile(targetUserId, dto);
@@ -200,6 +189,7 @@ export class InfluencerService {
   }
 
   async getInfluencerAnalytics(userId?: string) {
+    if (!userId) throw new UnauthorizedException('Authentication required');
     const cacheKey = `influencer:analytics:${userId || 'default'}`;
     try {
       const cached = await this.cacheManager.get(cacheKey);

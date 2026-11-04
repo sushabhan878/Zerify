@@ -8,6 +8,18 @@ import { MetaProvider } from './providers/meta/meta.provider';
 import { encryptToken, decryptToken, generateOAuthState, verifyOAuthState, generatePkcePair } from './utils/crypto.util';
 
 describe('SocialCryptoUtils', () => {
+  it('refuses to encrypt with a public fallback key when configuration is missing', () => {
+    const jwtSecret = process.env.JWT_SECRET;
+    const socialSecret = process.env.SOCIAL_ENCRYPTION_SECRET;
+    try {
+      delete process.env.JWT_SECRET;
+      delete process.env.SOCIAL_ENCRYPTION_SECRET;
+      expect(() => encryptToken('private-token')).toThrow('must be configured');
+    } finally {
+      process.env.JWT_SECRET = jwtSecret;
+      process.env.SOCIAL_ENCRYPTION_SECRET = socialSecret;
+    }
+  });
   it('should encrypt and decrypt tokens correctly', () => {
     const rawToken = 'EAABsbCS1iHgBA...meta_access_token_sample';
     const encrypted = encryptToken(rawToken);
@@ -166,6 +178,30 @@ describe('SocialService', () => {
     service = module.get<SocialService>(SocialService);
   });
 
+
+  it('starts only one sync timer and clears it on shutdown', () => {
+    jest.useFakeTimers();
+    try {
+      service.onModuleInit();
+      service.onModuleInit();
+      expect(jest.getTimerCount()).toBe(1);
+      service.onModuleDestroy();
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not sync synthetic demo accounts with real providers', async () => {
+    (repository as any).findAllConnectedAccounts = jest.fn().mockResolvedValue([
+      { id: 'demo', accessToken: 'demo-placeholder', customData: { isDemo: true } },
+      { id: 'registered', accessToken: 'initial_registration_token' },
+    ]);
+    const sync = jest.spyOn(service, 'syncAccountDetails');
+    await service.syncAllConnectedAccounts();
+    expect(sync).not.toHaveBeenCalled();
+  });
 
   it('should generate Meta OAuth auth URL with valid signed state', () => {
     const res = service.getMetaAuthUrl(mockUserId);

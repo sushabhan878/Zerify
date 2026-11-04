@@ -9,6 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomInt } from 'crypto';
+import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { AuthRepository } from './auth.repository';
 import { RegisterBrandDto } from './dto/register-brand.dto';
 import { RegisterInfluencerDto } from './dto/register-influencer.dto';
@@ -22,13 +24,16 @@ import { isProfessionalEmail } from '../../common/utils/email-domain.util';
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly googleClient: OAuth2Client;
 
   constructor(
     private readonly authRepository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    this.googleClient = new OAuth2Client(this.getGoogleClientId(), this.getGoogleClientSecret());
+  }
 
   private getGoogleClientId(): string {
     return (
@@ -66,7 +71,7 @@ export class AuthService {
     }
 
     // Generate 6-digit OTP code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
     // Save or update verification record in database
@@ -152,7 +157,7 @@ export class AuthService {
 
     // Enforce that email has been verified
     const verification = await this.authRepository.findEmailVerification(cleanEmail);
-    if (!verification || !verification.isVerified) {
+    if (!verification || !verification.isVerified || new Date(verification.expiresAt).getTime() <= Date.now()) {
       throw new BadRequestException('Please verify your email address before creating an account.');
     }
 
@@ -188,7 +193,7 @@ export class AuthService {
 
     // Enforce that email has been verified
     const verification = await this.authRepository.findEmailVerification(cleanEmail);
-    if (!verification || !verification.isVerified) {
+    if (!verification || !verification.isVerified || new Date(verification.expiresAt).getTime() <= Date.now()) {
       throw new BadRequestException('Please verify your email address before creating an account.');
     }
 
@@ -262,96 +267,41 @@ export class AuthService {
    * Google OAuth 2.0 / Google Identity Services authentication & registration
    */
   async googleAuth(dto: GoogleAuthDto) {
-    let email = dto.email;
-    let name = dto.name;
-    let avatarUrl = dto.avatarUrl;
-    let googleId = dto.googleId;
-
-    // 1. If Google ID token / credential JWT is provided, verify via Google tokeninfo
-    if (dto.credential) {
-      try {
-        const tokenRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${dto.credential}`,
-        );
-        if (tokenRes.ok) {
-          const payload = await tokenRes.json();
-          email = payload.email || email;
-          name = payload.name || payload.given_name || name;
-          avatarUrl = payload.picture || avatarUrl;
-          googleId = payload.sub || googleId;
-        } else {
-          this.logger.warn(`Google tokeninfo verification failed: ${await tokenRes.text()}`);
-        }
-      } catch (err: any) {
-        this.logger.error(`Error verifying Google credential: ${err.message}`);
-      }
+    if (dto.role && ![UserRole.BRAND, UserRole.INFLUENCER].includes(dto.role as any)) {
+      throw new BadRequestException('Choose Brand or Influencer to register.');
     }
-
-    // 1b. If OAuth accessToken is provided, query Google userinfo
-    if (dto.accessToken) {
-      try {
-        const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${dto.accessToken}` },
+    const clientId = this.getGoogleClientId();
+    if (!clientId) throw new BadRequestException('Google sign-in is not configured.');
+    let profile: Pick<TokenPayload, 'email' | 'email_verified' | 'sub' | 'name' | 'picture'> | undefined;
+    try {
+      if (dto.credential) {
+        const ticket = await this.googleClient.verifyIdToken({ idToken: dto.credential, audience: clientId });
+        profile = ticket.getPayload();
+      } else if (dto.accessToken) {
+        const info = await this.googleClient.getTokenInfo(dto.accessToken);
+        if (info.aud !== clientId || info.expiry_date <= Date.now()) {
+          throw new Error('Invalid Google token audience or expiration');
+        }
+        const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${dto.accessToken}` }, signal: AbortSignal.timeout(10000),
         });
-        if (userRes.ok) {
-          const profile = await userRes.json();
-          email = profile.email || email;
-          name = profile.name || name;
-          avatarUrl = profile.picture || avatarUrl;
-          googleId = profile.sub || googleId;
-        }
-      } catch (err: any) {
-        this.logger.error(`Error fetching userinfo with Google access token: ${err.message}`);
+        if (!response.ok) throw new Error('Google user info request failed');
+        profile = await response.json();
+      } else if (dto.code) {
+        if (!this.getGoogleClientSecret()) throw new Error('Google client secret is not configured');
+        const redirectUri = dto.redirectUri || this.configService.get<string>('GOOGLE_REDIRECT_URI') || 'http://localhost:3000/social/callback';
+        const { tokens } = await this.googleClient.getToken({ code: dto.code, redirect_uri: redirectUri });
+        if (!tokens.id_token) throw new Error('Google did not return an ID token');
+        const ticket = await this.googleClient.verifyIdToken({ idToken: tokens.id_token, audience: clientId });
+        profile = ticket.getPayload();
       }
+    } catch {
+      throw new UnauthorizedException('Google authentication failed. Please sign in again.');
     }
-
-    // 2. If OAuth authorization code is provided, exchange for tokens
-    if (dto.code) {
-      const clientId = this.getGoogleClientId();
-      const clientSecret = this.getGoogleClientSecret();
-      if (clientId && clientSecret) {
-        try {
-          const redirectUri =
-            dto.redirectUri ||
-            this.configService.get<string>('GOOGLE_REDIRECT_URI') ||
-            'http://localhost:3000/social/callback';
-
-          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              code: dto.code,
-              client_id: clientId,
-              client_secret: clientSecret,
-              redirect_uri: redirectUri,
-              grant_type: 'authorization_code',
-            }),
-          });
-
-          if (tokenRes.ok) {
-            const tokenData = await tokenRes.json();
-            if (tokenData.access_token) {
-              const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { Authorization: `Bearer ${tokenData.access_token}` },
-              });
-              if (userRes.ok) {
-                const profile = await userRes.json();
-                email = profile.email || email;
-                name = profile.name || name;
-                avatarUrl = profile.picture || avatarUrl;
-                googleId = profile.sub || googleId;
-              }
-            }
-          }
-        } catch (err: any) {
-          this.logger.error(`Error exchanging Google authorization code: ${err.message}`);
-        }
-      }
+    if (!profile?.email || !profile.sub || profile.email_verified !== true) {
+      throw new UnauthorizedException('A verified Google identity is required.');
     }
-
-    if (!email) {
-      throw new BadRequestException('Unable to retrieve a verified email address from Google.');
-    }
+    const { email, name, picture: avatarUrl, sub: googleId } = profile;
 
     const cleanEmail = email.trim().toLowerCase();
 
@@ -441,7 +391,7 @@ export class AuthService {
   }
 
   private async validateCredentials(dto: LoginDto) {
-    const user = await this.authRepository.findByEmail(dto.email);
+    const user = await this.authRepository.findByEmail(dto.email.trim().toLowerCase());
     if (!user || !user.password) {
       throw new UnauthorizedException('Invalid email or password.');
     }

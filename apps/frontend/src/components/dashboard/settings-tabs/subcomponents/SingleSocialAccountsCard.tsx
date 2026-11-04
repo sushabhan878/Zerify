@@ -199,6 +199,7 @@ export default function SingleSocialAccountsCard({
     };
 
     const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       processOAuthEvent(event.data);
     };
 
@@ -227,7 +228,7 @@ export default function SingleSocialAccountsCard({
       window.removeEventListener('storage', handleStorage);
       if (bc) bc.close();
     };
-  }, [onRefreshAccounts]);
+  }, [onRefreshAccounts, toastError]);
 
   const handleConnectPlatform = async (platformKey: string, platformName: string, force: boolean = true) => {
     const platformId = platformKey.toLowerCase();

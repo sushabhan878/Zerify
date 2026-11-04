@@ -3,9 +3,12 @@ import { InfluencerService } from './influencer.service';
 import { NetworkService } from './network.service';
 import { UpdateInfluencerProfileDto } from './dto/update-profile.dto';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import * as jwt from 'jsonwebtoken';
+import { UseGuards, SetMetadata } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @ApiTags('influencer')
+@SetMetadata('roles', ['INFLUENCER'])
 @Controller('influencer')
 export class InfluencerController {
   constructor(
@@ -13,24 +16,11 @@ export class InfluencerController {
     private readonly networkService: NetworkService,
   ) {}
 
-  private extractUserId(req: any): string | undefined {
-    if (req.user?.id) return req.user.id;
-    if (req.user?.sub) return req.user.sub;
-
-    const authHeader = req.headers?.authorization || req.headers?.Authorization;
-    if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const secret = process.env.JWT_SECRET || 'zerify-secret-key-super-secure-jwt';
-        const decoded: any = jwt.verify(token, secret);
-        return decoded?.sub || decoded?.id;
-      } catch (e) {
-        // Token decode failed
-      }
-    }
-    return undefined;
+  private extractUserId(req: any): string {
+    return req.user.id;
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Get('profile')
   @ApiOperation({ summary: 'Get current influencer profile details' })
   @ApiResponse({ status: 200, description: 'Influencer profile retrieved successfully.' })
@@ -39,6 +29,7 @@ export class InfluencerController {
     return this.influencerService.getProfile(userId);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('profile')
   @ApiOperation({ summary: 'Update influencer basic info and profile details' })
   @ApiResponse({ status: 200, description: 'Influencer profile updated successfully.' })
@@ -47,6 +38,7 @@ export class InfluencerController {
     return this.influencerService.updateProfile(userId, dto);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('creator-details')
   @ApiOperation({ summary: 'Update creator niche details, rates and languages' })
   async updateCreatorDetails(@Req() req: any, @Body() dto: UpdateInfluencerProfileDto) {
@@ -54,6 +46,7 @@ export class InfluencerController {
     return this.influencerService.updateProfile(userId, dto);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('social-accounts')
   @ApiOperation({ summary: 'Update connected social accounts' })
   async updateSocialAccounts(@Req() req: any, @Body() body: any) {
@@ -62,6 +55,7 @@ export class InfluencerController {
     return this.influencerService.updateSocialAccounts(userId, accounts);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('portfolio')
   @ApiOperation({ summary: 'Update portfolio deliverables' })
   async updatePortfolio(@Req() req: any, @Body() body: any) {
@@ -70,6 +64,7 @@ export class InfluencerController {
     return this.influencerService.updatePortfolio(userId, items);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('payment-details')
   @ApiOperation({ summary: 'Update payout bank and tax details' })
   async updatePaymentDetails(@Req() req: any, @Body() body: any) {
@@ -84,6 +79,7 @@ export class InfluencerController {
     return this.influencerService.getDiscoveryInfluencers();
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Get('my-network')
   @ApiOperation({ summary: 'Get all brand partners in influencer network' })
   @ApiResponse({ status: 200, description: 'Influencer brand partner network retrieved successfully.' })
@@ -92,6 +88,7 @@ export class InfluencerController {
     return this.networkService.getMyNetwork(userId);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('my-network/:id/tag')
   @ApiOperation({ summary: 'Update relationship tag for brand partner' })
   async updateNetworkTag(@Req() req: any, @Body('tag') tag: string) {
@@ -100,6 +97,7 @@ export class InfluencerController {
     return this.networkService.updateRelationshipTag(userId, partnerId, tag);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Get('analytics/overview')
   @ApiOperation({ summary: 'Get compiled live database analytics for influencer dashboard' })
   @ApiResponse({ status: 200, description: 'Influencer statistics and analytics retrieved successfully.' })
@@ -108,6 +106,7 @@ export class InfluencerController {
     return this.influencerService.getInfluencerAnalytics(userId);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Post('analytics/recalculate')
   @ApiOperation({ summary: 'Recalculate and persist combined social metrics into influencer profile table' })
   @ApiResponse({ status: 200, description: 'Influencer metrics recalculated and persisted successfully.' })

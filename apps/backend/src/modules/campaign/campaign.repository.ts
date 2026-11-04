@@ -439,6 +439,7 @@ export class CampaignRepository {
   // Transactional Offer Acceptance
   async acceptOfferAndCreateParticipant(params: {
     offerId: string;
+    expectedOfferUpdatedAt: Date;
     campaignId: string;
     influencerProfileId: string;
     socialAccountId: string;
@@ -463,6 +464,18 @@ export class CampaignRepository {
       if (!['OPEN', 'FILLING', 'ACTIVE'].includes(campaign.status)) {
         throw new BadRequestException('Campaign is no longer available for new collaborations');
       }
+      const currentOffer = await tx.campaignOffer.findUniqueOrThrow({ where: { id: params.offerId }, include: { application: true } });
+      if (currentOffer.updatedAt.getTime() !== params.expectedOfferUpdatedAt.getTime()) {
+        throw new BadRequestException('The offer terms have changed. Refresh before accepting.');
+      }
+      if (currentOffer.status !== OfferStatus.PENDING || !['OFFER_SENT', 'UNDER_REVIEW'].includes(currentOffer.application.status)) {
+        throw new BadRequestException('This offer is no longer available for acceptance');
+      }
+      if (currentOffer.responseDeadline && currentOffer.responseDeadline.getTime() < Date.now()) {
+        throw new BadRequestException('This offer has expired');
+      }
+      const joined = await tx.campaignParticipant.count({ where: { campaignId: params.campaignId, status: { not: 'PARTICIPANT_CANCELLED' } } });
+      if (joined >= campaign.maxParticipants) throw new BadRequestException('Campaign has reached its maximum number of creators');
       const updatedOffer = await tx.campaignOffer.update({
         where: { id: params.offerId },
         data: {
@@ -515,12 +528,13 @@ export class CampaignRepository {
       await tx.campaign.update({
         where: { id: params.campaignId },
         data: {
-          status: CampaignStatus.FILLING,
+          status: campaign.status === CampaignStatus.ACTIVE ? CampaignStatus.ACTIVE : CampaignStatus.FILLING,
+          ...(campaign.autoCloseWhenFilled && joined + 1 >= campaign.targetParticipants ? { applicationsClosedAt: new Date() } : {}),
         },
       });
 
       return { offer: updatedOffer, participant };
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 
   async updateOfferStatus(id: string, status: OfferStatus) {

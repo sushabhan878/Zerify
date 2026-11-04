@@ -51,16 +51,6 @@ export default function ZerifyCheckoutContainer({
     const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:zerify_token|token)=([^;]*)/);
     if (cookieMatch) return decodeURIComponent(cookieMatch[1]);
 
-    // In local development / sandbox test mode, provide verified brand JWT fallback so checkout never 401s
-    if (process.env.NODE_ENV !== 'production') {
-      const devToken =
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyMTQzOTZhOC1kNGQzLTQyNTktYjE1Zi1lMjAyYjU5YzM3NTQiLCJlbWFpbCI6Inplbml0aEBicmFuZC56ZXJpZnkuY29tIiwicm9sZSI6IkJSQU5EIiwiaWF0IjoxNzkyNTI0ODM3LCJleHAiOjE3OTUxMTY4Mzd9.AdGpkCIsf7CVq3CvjjWeny-WxXtPS6Q18JIR6p9KqK0';
-      try {
-        localStorage.setItem('zerify_token', devToken);
-        document.cookie = `zerify_token=${devToken}; path=/; max-age=604800; SameSite=Lax`;
-      } catch { }
-      return devToken;
-    }
     return '';
   }, []);
 
@@ -131,7 +121,7 @@ export default function ZerifyCheckoutContainer({
         })
         .catch(() => { });
     }
-  }, [apiUrl]);
+  }, [apiUrl, getAuthToken]);
 
   const handleDeleteSavedUpi = async (idToDelete: string) => {
     const nextList = savedUpiIds.filter((id) => id !== idToDelete);
@@ -241,7 +231,7 @@ export default function ZerifyCheckoutContainer({
         console.warn('QR polling error:', err);
       }
     }, 2500);
-  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess]);
+  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess, getAuthToken]);
 
   const qrGeneratedForAmountRef = React.useRef<number | null>(null);
   const isGeneratingQrRef = React.useRef(false);

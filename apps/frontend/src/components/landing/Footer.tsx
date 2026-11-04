@@ -18,7 +18,7 @@ export default function Footer() {
               <div className="space-y-2.5">
                 <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">By business type</h5>
                 <ul className="space-y-2 font-medium text-slate-200 text-sm">
-                  <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">For brands</a></li>
+                  <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">For brands</Link></li>
                   <li>
                     <a
                       href="https://agency.zerify.in"
@@ -36,8 +36,8 @@ export default function Footer() {
               <div className="space-y-2.5">
                 <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">By feature</h5>
                 <ul className="space-y-2 font-medium text-slate-200 text-sm">
-                  <li><a href="/#showcase" className="hover:text-purple-400 transition-colors">Partnerships hub</a></li>
-                  <li><a href="/#showcase" className="hover:text-purple-400 transition-colors">CreativeOps</a></li>
+                  <li><Link href="/#showcase" className="hover:text-purple-400 transition-colors">Partnerships hub</Link></li>
+                  <li><Link href="/#showcase" className="hover:text-purple-400 transition-colors">CreativeOps</Link></li>
                 </ul>
               </div>
             </div>
@@ -46,10 +46,10 @@ export default function Footer() {
             <div className="space-y-2.5">
               <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Resources</h5>
               <ul className="space-y-2 font-medium text-slate-200 text-sm">
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Creators</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Help center</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Success stories</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Creative insider</a></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Creators</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Help center</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Success stories</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Creative insider</Link></li>
               </ul>
             </div>
 
@@ -60,14 +60,14 @@ export default function Footer() {
                 <span className="text-[10px]">↗</span>
               </h5>
               <ul className="space-y-2 font-medium text-slate-200 text-sm">
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Ad performance</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Zerify news</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Creator resources</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">eCommerce marketing</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Influencer marketing</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Paid social news</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Social media marketing</a></li>
-                <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">User-generated content</a></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Ad performance</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Zerify news</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Creator resources</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">eCommerce marketing</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Influencer marketing</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Paid social news</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Social media marketing</Link></li>
+                <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">User-generated content</Link></li>
               </ul>
             </div>
 
@@ -76,8 +76,8 @@ export default function Footer() {
               <div className="space-y-2.5">
                 <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Company</h5>
                 <ul className="space-y-2 font-medium text-slate-200 text-sm">
-                  <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">About us</a></li>
-                  <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Careers</a></li>
+                  <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">About us</Link></li>
+                  <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Careers</Link></li>
                   <li>
                     <Link href="/privacy" className="hover:text-purple-400 transition-colors font-medium">
                       Privacy Policy
@@ -102,7 +102,7 @@ export default function Footer() {
                       <span className="text-[10px]">↗</span>
                     </a>
                   </li>
-                  <li><a href="/#waitlist" className="hover:text-purple-400 transition-colors">Book a call</a></li>
+                  <li><Link href="/#waitlist" className="hover:text-purple-400 transition-colors">Book a call</Link></li>
                 </ul>
               </div>
             </div>
@@ -144,26 +144,26 @@ export default function Footer() {
 
             {/* Become a creator link */}
             <div>
-              <a href="/#waitlist" className="text-xs font-semibold text-slate-400 hover:text-white transition-colors flex items-center gap-1">
+              <Link href="/#waitlist" className="text-xs font-semibold text-slate-400 hover:text-white transition-colors flex items-center gap-1">
                 <span>Become a creator</span>
                 <span>↗</span>
-              </a>
+              </Link>
             </div>
 
             {/* App Store & Play Store Pills */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
+              <Link
                 href="/#waitlist"
                 className="px-4 py-2.5 rounded-full bg-slate-900 border border-white/15 hover:border-purple-400 text-white text-xs font-bold transition-all flex items-center gap-2"
               >
                 <span> App store</span>
-              </a>
-              <a
+              </Link>
+              <Link
                 href="/#waitlist"
                 className="px-4 py-2.5 rounded-full bg-slate-900 border border-white/15 hover:border-purple-400 text-white text-xs font-bold transition-all flex items-center gap-2"
               >
                 <span>▶ Play store</span>
-              </a>
+              </Link>
             </div>
           </div>
 
@@ -188,7 +188,7 @@ export default function Footer() {
 
           {/* Legal & Copyright */}
           <div className="flex flex-wrap items-center justify-center md:justify-end gap-x-4 gap-y-2 text-center md:text-right">
-            <a href="/#waitlist" className="hover:text-white transition-colors">Terms of service</a>
+            <Link href="/#waitlist" className="hover:text-white transition-colors">Terms of service</Link>
             <span>•</span>
             <Link href="/privacy" className="hover:text-white transition-colors font-medium">
               Privacy policy

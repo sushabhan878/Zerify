@@ -3,6 +3,7 @@ const normalizedApiUrl = rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUr
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  outputFileTracingRoot: require('path').resolve(__dirname, '../..'),
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_API_URL: normalizedApiUrl,

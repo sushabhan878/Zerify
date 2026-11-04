@@ -90,14 +90,12 @@ export class DeliverableWorkflowService {
         files: filesList,
         notes: dto.notes, caption: dto.caption,
       } });
-      const nextStatus: DeliverableStatus = dto.isFinal && rules.requiresPublication
-        ? 'READY_TO_PUBLISH'
-        : 'SUBMITTED';
+      const nextStatus: DeliverableStatus = 'SUBMITTED';
       await tx.participantDeliverable.update({ where: { id }, data: {
         version, status: nextStatus,
         contentUrls: filesList,
         submissionNotes: dto.notes, submittedAt: new Date(),
-        reviewStatus: dto.isFinal && rules.requiresPublication ? 'APPROVED' : 'PENDING',
+        reviewStatus: 'PENDING',
         reviewComments: null, reviewedBy: null, reviewedAt: null,
         publishedUrl: publishedUrl || null, publishedAt: null, verifiedAt: null, verifiedBy: null,
         verificationStatus: publishedUrl ? 'MANUAL_REVIEW_REQUIRED' : null,
@@ -129,13 +127,14 @@ export class DeliverableWorkflowService {
       if (!latest || latest.version !== dto.expectedVersion) throw new ConflictException('Refresh to review the current version');
       let status: DeliverableStatus = dto.decision === 'REJECTED' ? 'DELIVERABLE_REJECTED' : dto.decision;
       if (dto.decision === 'APPROVED') {
-        if (latest.publishedUrl) status = 'PUBLISHED';
+        if (!latest.isFinal) status = 'IN_PROGRESS';
+        else if (latest.publishedUrl) status = 'PUBLISHED';
         else if (rulesOf(d.requirements).requiresPublication) status = 'READY_TO_PUBLISH';
         else status = 'APPROVED';
       }
       await tx.deliverableRevision.update({ where: { id: latest.id }, data: {
         status: dto.decision,
-        isFinal: dto.decision === 'APPROVED' ? true : latest.isFinal,
+        isFinal: latest.isFinal,
         reviewComments: dto.comments?.trim(),
         reviewedBy: userId,
         reviewedAt: new Date(),

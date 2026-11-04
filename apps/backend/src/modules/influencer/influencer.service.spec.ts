@@ -61,11 +61,10 @@ describe('InfluencerService', () => {
     expect(repository.findByUserId).toHaveBeenCalledWith('user-123');
   });
 
-  it('should fallback to first profile if userId is not found', async () => {
+  it('must not expose the first profile when the requested user is not found', async () => {
     (repository.findByUserId as jest.Mock).mockResolvedValueOnce(null);
-    const profile = await service.getProfile('non-existent');
-    expect(profile).toBeDefined();
-    expect(repository.findFirstProfile).toHaveBeenCalled();
+    await expect(service.getProfile('non-existent')).rejects.toThrow('Influencer profile not found');
+    expect(repository.findFirstProfile).not.toHaveBeenCalled();
   });
 
   it('should update influencer basic profile information and purge cache', async () => {

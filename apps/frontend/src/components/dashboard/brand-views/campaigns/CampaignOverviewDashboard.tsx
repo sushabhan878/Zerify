@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -87,7 +87,7 @@ export default function CampaignOverviewDashboard({
     [applications],
   );
 
-  const loadData = async (isManual = false) => {
+  const loadData = useCallback(async (isManual = false) => {
     if (isManual) setIsRefreshing(true);
     try {
       const [campRes, appRes, offerRes, partRes] = await Promise.allSettled([
@@ -124,7 +124,7 @@ export default function CampaignOverviewDashboard({
       setIsLoading(false);
       if (isManual) setIsRefreshing(false);
     }
-  };
+  }, [campaignId, initialCollabId]);
 
   const handleReviewSuccess = () => {
     setShowReviewModal(false);
@@ -158,7 +158,7 @@ export default function CampaignOverviewDashboard({
         window.removeEventListener('focus', handleUpdate);
       }
     };
-  }, [campaignId]);
+  }, [loadData]);
 
   const handleShortlist = async (appId: string) => {
     try {

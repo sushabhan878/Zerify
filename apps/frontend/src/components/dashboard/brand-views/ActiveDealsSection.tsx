@@ -178,7 +178,7 @@ export default function ActiveDealsSection() {
         }
         return 0; // Default newest
       });
-  }, [deals, activeTab, selectedCampaignId, searchQuery, sortBy]);
+  }, [deals, activeTab, selectedCampaignId, searchQuery, sortBy, convert]);
 
   return (
     <div className="space-y-6">

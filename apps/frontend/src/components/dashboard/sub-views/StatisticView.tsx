@@ -195,7 +195,7 @@ export default function StatisticView() {
         change: '+15.2%',
       },
     };
-  }, [analyticsData, selectedPlatform, accounts, totalFollowers, avgEngagement]);
+  }, [analyticsData, selectedPlatform, effectiveAccounts, profileData, totalFollowers, avgEngagement]);
 
   return (
     <motion.div

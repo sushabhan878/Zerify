@@ -6,8 +6,8 @@ const IV_LENGTH = 16;
 function getSecretKey(): Buffer {
   const secret =
     process.env.SOCIAL_ENCRYPTION_SECRET ||
-    process.env.JWT_SECRET ||
-    'zerify-social-encryption-secret-default-key-32b';
+    process.env.JWT_SECRET;
+  if (!secret?.trim()) throw new Error('SOCIAL_ENCRYPTION_SECRET or JWT_SECRET must be configured');
   return crypto.createHash('sha256').update(secret).digest();
 }
 

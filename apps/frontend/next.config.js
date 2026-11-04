@@ -4,6 +4,7 @@ const normalizedWsUrl = process.env.NEXT_PUBLIC_WS_URL || rawApiUrl.replace(/\/a
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  outputFileTracingRoot: require('path').resolve(__dirname, '../..'),
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_API_URL: normalizedApiUrl,

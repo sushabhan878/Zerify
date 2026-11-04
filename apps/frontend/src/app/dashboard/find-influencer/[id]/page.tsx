@@ -181,9 +181,8 @@ export default function InfluencerProfilePage() {
 
       if (matched) {
         setCreator(matched);
-      } else if (list.length > 0) {
-        // Fallback to first creator if parameter does not match
-        setCreator(list[0]);
+      } else {
+        setCreator(null);
       }
 
       setIsLoading(false);
@@ -192,23 +191,6 @@ export default function InfluencerProfilePage() {
     fetchCreator();
   }, [idParam, currency, rates]);
 
-  // Keep creator startingRate and rateNumber updated dynamically whenever active currency or live rates change
-  useEffect(() => {
-    if (creator) {
-      const rawAmt = creator.rawPrice ?? creator.rateNumber;
-      const srcCurr = creator.sourceCurrency || (creator.startingRate?.includes('$') ? 'USD' : 'INR');
-      const converted = convertCurrency(rawAmt, srcCurr, currency, rates);
-      setCreator((prev) =>
-        prev
-          ? {
-              ...prev,
-              startingRate: formatCurrency(converted, currency),
-              rateNumber: converted,
-            }
-          : null
-      );
-    }
-  }, [currency, rates]);
 
   if (isLoading) {
     return (

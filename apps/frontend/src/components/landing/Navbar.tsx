@@ -44,53 +44,53 @@ export default function Navbar() {
 
             {platformOpen && (
               <div className="absolute top-full left-0 mt-3 w-56 rounded-2xl bg-slate-950/90 border border-white/25 backdrop-blur-2xl p-2 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.3)] flex flex-col gap-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                <a
+                <Link
                   href="/#platform"
                   className="px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
                   onClick={() => setPlatformOpen(false)}
                 >
                   Platform Showcase &amp; Dashboards
-                </a>
-                <a
+                </Link>
+                <Link
                   href="/#features"
                   className="px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
                   onClick={() => setPlatformOpen(false)}
                 >
                   AI Match &amp; Campaign Tools
-                </a>
-                <a
+                </Link>
+                <Link
                   href="/#how-it-works"
                   className="px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
                   onClick={() => setPlatformOpen(false)}
                 >
                   3-Step Workflow
-                </a>
-                <a
+                </Link>
+                <Link
                   href="/#why-zerify"
                   className="px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
                   onClick={() => setPlatformOpen(false)}
                 >
                   Why Zerify vs Agencies
-                </a>
+                </Link>
               </div>
             )}
           </div>
 
-          <a href="/#features" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
+          <Link href="/#features" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
             Features
-          </a>
-          <a href="/#how-it-works" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
+          </Link>
+          <Link href="/#how-it-works" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
             How It Works
-          </a>
-          <a href="/#success-stories" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
+          </Link>
+          <Link href="/#success-stories" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
             Success Stories
-          </a>
-          <a href="/#why-zerify" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
+          </Link>
+          <Link href="/#why-zerify" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
             Why Zerify
-          </a>
-          <a href="/#faq" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
+          </Link>
+          <Link href="/#faq" className="hover:text-white transition-colors duration-200 py-1 drop-shadow-sm">
             FAQ
-          </a>
+          </Link>
         </nav>
 
         {/* Right Actions - Routes to Coming Soon / Waitlist */}
