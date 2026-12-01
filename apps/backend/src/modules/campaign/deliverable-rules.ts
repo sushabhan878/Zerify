@@ -105,12 +105,19 @@ export function normalizeSocialUrl(value: string, platform?: string | null, cont
     detectedType = 'POST';
   }
 
+  // 7. Threads
+  if ((host === 'threads.net' || host === 'threads.com') && /^\/(@[\w.-]+\/post\/[\w-]+|t\/[\w-]+)/.test(path)) {
+    detected = 'THREADS';
+    detectedType = 'POST';
+    canonical = `https://threads.net${path}`;
+  }
+
   if (!detected) {
     throw new BadRequestException('Use a supported public post URL, not a profile or cloud storage link (e.g. Google Drive, Dropbox)');
   }
 
   const expectedPlatform = (platform || contentType.split(' ')[0]).toUpperCase().replace('TWITTER', 'X');
-  if (['INSTAGRAM', 'YOUTUBE', 'TIKTOK', 'X', 'LINKEDIN', 'FACEBOOK'].includes(expectedPlatform) && detected !== expectedPlatform) {
+  if (['INSTAGRAM', 'YOUTUBE', 'TIKTOK', 'X', 'LINKEDIN', 'FACEBOOK', 'THREADS'].includes(expectedPlatform) && detected !== expectedPlatform) {
     throw new BadRequestException(`This deliverable requires a ${expectedPlatform} post link, but you provided a ${detected} URL.`);
   }
 
@@ -139,6 +146,13 @@ export function detectMediaType(buffer: Buffer): string | null {
   if (buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return 'image/jpeg';
   if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
   if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
-  if (buffer.toString('ascii', 4, 8) === 'ftyp') return buffer.toString('ascii', 8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (buffer.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buffer.toString('ascii', 8, 12);
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)) return 'image/heic';
+    if (['avif', 'avis'].includes(brand)) return 'image/avif';
+    if (['isom', 'iso2', 'mp41', 'mp42', 'avc1', 'M4V ', 'f4v '].includes(brand)) return 'video/mp4';
+    return null;
+  }
   return null;
 }

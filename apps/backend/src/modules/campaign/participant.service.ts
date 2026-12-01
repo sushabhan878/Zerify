@@ -221,6 +221,13 @@ export class ParticipantService {
       throw new ForbiddenException('Only the campaign owner can cancel participant collaboration');
     }
 
+    if (participant.status === ParticipantStatus.PARTICIPANT_COMPLETED) {
+      throw new BadRequestException('Cannot cancel an already completed collaboration');
+    }
+    if (participant.status === ParticipantStatus.PARTICIPANT_CANCELLED) {
+      throw new BadRequestException('Collaboration has already been cancelled');
+    }
+
     return this.repository.updateParticipantStatus(
       participantId,
       ParticipantStatus.PARTICIPANT_CANCELLED,

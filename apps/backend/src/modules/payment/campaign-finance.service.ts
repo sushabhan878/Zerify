@@ -239,13 +239,19 @@ export class CampaignFinanceService {
     }
 
     return this.repository.runInTransaction(async (client) => {
+      await (this.repository as any).lockCampaignRow?.(params.campaignId, client);
       const finance = await this.repository.findCampaignFinance(params.campaignId, client);
       if (!finance?.isFunded) {
         throw new ConflictException('Campaign has not been funded');
       }
 
+      const netFundedMinor = finance.fundedAmountMinor - finance.refundedAmountMinor;
+      if (netFundedMinor <= 0n) {
+        throw new ConflictException('No unrefunded campaign funds remain to settle');
+      }
+
       const breakdown = this.feeEngine.calculate({
-        baseAmountMinor: finance.fundedAmountMinor,
+        baseAmountMinor: netFundedMinor,
         planId: finance.feePlanId ?? undefined,
         currency: finance.currency,
       });
@@ -254,11 +260,12 @@ export class CampaignFinanceService {
         {
           referenceId: params.campaignId,
           campaignId: params.campaignId,
-          totalAmountMinor: finance.fundedAmountMinor,
+          totalAmountMinor: netFundedMinor,
           influencerPayableMinor: breakdown.influencerPayableMinor,
           platformFeeMinor: breakdown.totalFeeMinor,
+          platformRevenueMinor: breakdown.platformNetRevenueMinor,
           taxAmountMinor: breakdown.taxAmountMinor,
-          idempotencyKey: `campaign:${params.campaignId}:settlement`,
+          idempotencyKey: `campaign:${params.campaignId}:settlement:${netFundedMinor}`,
           currency: finance.currency,
         },
         client,
@@ -294,39 +301,58 @@ export class CampaignFinanceService {
     influencerProfileId: string;
     amount: string | number;
   }) {
-    const finance = await this.repository.findCampaignFinance(params.campaignId);
-    if (!finance?.isFunded) {
-      throw new ConflictException('Campaign has not been funded');
-    }
+    return this.repository.runInTransaction(async (client) => {
+      await (this.repository as any).lockCampaignRow?.(params.campaignId, client);
 
-    const amountMinor = BigInt(toMinor(params.amount, finance.currency));
-    if (amountMinor <= 0n) {
-      throw new BadRequestException('Payable amount must be positive');
-    }
-
-    const heldAtCampaign = await this.ledger.getBalance({
-      ownerType: 'CAMPAIGN',
-      ownerId: params.campaignId,
-      accountType: FinancialAccountType.INFLUENCER_PAYABLE,
-      currency: finance.currency,
-    });
-
-    if (amountMinor > heldAtCampaign) {
-      throw new ConflictException(
-        'Payable attribution exceeds the amount held for this campaign',
+      const participant = await this.repository.findCampaignParticipant(
+        params.campaignId,
+        params.influencerProfileId,
+        client,
       );
-    }
+      if (!participant || participant.status === 'PARTICIPANT_CANCELLED') {
+        throw new ForbiddenException(
+          'Influencer is not an active participant of this campaign',
+        );
+      }
 
-    return this.ledger.postPayableTransfer(
-      {
-        referenceId: `${params.campaignId}:${params.influencerProfileId}`,
-        campaignId: params.campaignId,
-        influencerProfileId: params.influencerProfileId,
-        amountMinor,
-        idempotencyKey: `payable:${params.campaignId}:${params.influencerProfileId}`,
-        currency: finance.currency,
-      },
-    );
+      const finance = await this.repository.findCampaignFinance(params.campaignId, client);
+      if (!finance?.isFunded) {
+        throw new ConflictException('Campaign has not been funded');
+      }
+
+      const amountMinor = BigInt(toMinor(params.amount, finance.currency));
+      if (amountMinor <= 0n) {
+        throw new BadRequestException('Payable amount must be positive');
+      }
+
+      const heldAtCampaign = await this.ledger.getBalance(
+        {
+          ownerType: 'CAMPAIGN',
+          ownerId: params.campaignId,
+          accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+          currency: finance.currency,
+        },
+        client,
+      );
+
+      if (amountMinor > heldAtCampaign) {
+        throw new ConflictException(
+          'Payable attribution exceeds the amount held for this campaign',
+        );
+      }
+
+      return this.ledger.postPayableTransfer(
+        {
+          referenceId: `${params.campaignId}:${params.influencerProfileId}`,
+          campaignId: params.campaignId,
+          influencerProfileId: params.influencerProfileId,
+          amountMinor,
+          idempotencyKey: `payable:${params.campaignId}:${params.influencerProfileId}`,
+          currency: finance.currency,
+        },
+        client,
+      );
+    });
   }
 
   /** Balance an influencer can be paid out, straight from the ledger. */

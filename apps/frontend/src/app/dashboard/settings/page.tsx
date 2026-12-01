@@ -17,8 +17,6 @@ export default function SettingsPage() {
     userHandle,
     companyName,
     effectiveAvatarUrl,
-    brandProfile,
-    influencerProfile,
     completionPercentage,
   } = useDashboard();
 
@@ -35,7 +33,6 @@ export default function SettingsPage() {
           userHandle={userHandle}
           companyName={companyName}
           avatarUrl={effectiveAvatarUrl}
-          initialData={brandProfile}
         />
       ) : (
         <SettingsSection
@@ -44,7 +41,6 @@ export default function SettingsPage() {
           userHandle={userHandle}
           avatarUrl={effectiveAvatarUrl}
           completionPercentage={completionPercentage}
-          initialData={influencerProfile}
           onNavigate={(routeId) => router.push(getRoutePath(routeId))}
         />
       )}

@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import React, { useState } from 'react';
 import Image from 'next/image';
-import { ChevronDown, ArrowRight } from 'lucide-react';
+import { ChevronDown, ArrowRight, Menu, X } from 'lucide-react';
 import { APP_ROUTES } from '@/config/env';
 
 export default function Navbar() {
   const [platformOpen, setPlatformOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <header className="fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-6xl transition-all duration-300">
@@ -36,6 +37,9 @@ export default function Navbar() {
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-white/90 z-10">
           <div className="relative">
             <button
+              type="button"
+              aria-expanded={platformOpen}
+              aria-haspopup="true"
               onClick={() => setPlatformOpen(!platformOpen)}
               className="flex items-center gap-1.5 text-white/90 hover:text-white transition-colors duration-200 focus:outline-none py-1 drop-shadow-sm"
             >
@@ -112,9 +116,30 @@ export default function Navbar() {
             <span>Start for free</span>
             <ArrowRight className="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform" />
           </a>
+          <button
+            type="button"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="md:hidden p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
 
       </div>
+
+      {mobileMenuOpen && (
+        <div className="md:hidden mt-3 rounded-2xl bg-slate-950/95 border border-white/15 backdrop-blur-2xl p-4 flex flex-col gap-2 text-sm font-medium text-slate-200 shadow-2xl">
+          <Link href="/#platform" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10">Platform Showcase</Link>
+          <Link href="/#features" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10">Features</Link>
+          <Link href="/#how-it-works" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10">How It Works</Link>
+          <Link href="/#why-zerify" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10">Why Zerify</Link>
+          <Link href="/#early-access" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl text-purple-300 hover:bg-white/10">Early Access</Link>
+          <Link href="/#faq" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10">FAQ</Link>
+          <a href={APP_ROUTES.login} onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-xl hover:bg-white/10 sm:hidden">Sign In</a>
+        </div>
+      )}
     </header>
   );
 }

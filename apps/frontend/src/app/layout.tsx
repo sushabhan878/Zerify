@@ -44,6 +44,7 @@ export const metadata = {
 import { ToastProvider } from '@/components/ui/Toast';
 import { CurrencyProvider } from '@/context/CurrencyContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { QueryProvider } from '@/components/providers/QueryProvider';
 
 export default function RootLayout({
   children,
@@ -53,11 +54,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={`light ${syne.variable}`}>
       <body className="bg-[#07090E] light:bg-[#F1F3F7] text-slate-100 light:text-slate-900 antialiased selection:bg-purple-500 selection:text-white">
-        <ThemeProvider>
+        <QueryProvider><ThemeProvider>
           <CurrencyProvider>
             <ToastProvider>{children}</ToastProvider>
           </CurrencyProvider>
-        </ThemeProvider>
+        </ThemeProvider></QueryProvider>
       </body>
     </html>
   );

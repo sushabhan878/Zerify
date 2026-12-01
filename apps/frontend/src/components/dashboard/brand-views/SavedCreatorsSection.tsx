@@ -1,5 +1,8 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Users, RotateCcw } from 'lucide-react';
@@ -208,6 +211,8 @@ export default function SavedCreatorsSection() {
     setSavedCreators([]);
     setIsLoading(false);
   }, [currency, rates]);
+
+  useReadRefresh('directory', () => fetchSavedCreators());
 
   useEffect(() => {
     fetchSavedCreators();

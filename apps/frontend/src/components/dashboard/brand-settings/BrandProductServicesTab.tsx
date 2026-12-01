@@ -1,3 +1,5 @@
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -16,7 +18,7 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
     if (initialProducts && initialProducts.length > 0) return initialProducts;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_brand_profile_cache');
+        const stored = readProfileCache('brand');
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed.products)) return parsed.products;
@@ -102,7 +104,7 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
       });
       if (refetchRes.ok) {
         const freshData = await refetchRes.json();
-        localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(freshData));
+        writeProfileCache('brand', JSON.stringify(freshData));
         window.dispatchEvent(new Event('zerify_brand_profile_update'));
       }
     } catch (err: any) {
@@ -133,7 +135,7 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
         });
         if (refetchRes.ok) {
           const freshData = await refetchRes.json();
-          localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(freshData));
+          writeProfileCache('brand', JSON.stringify(freshData));
           window.dispatchEvent(new Event('zerify_brand_profile_update'));
         }
         onSaveSuccess?.();

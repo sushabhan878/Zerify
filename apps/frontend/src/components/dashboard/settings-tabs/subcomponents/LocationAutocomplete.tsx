@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useRef, useId } from 'react';
 import { MapPin, Check, Search, Loader2 } from 'lucide-react';
 

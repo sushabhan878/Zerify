@@ -1,21 +1,21 @@
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
+  const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') || localStorage.getItem('token') : null;
 
-  const headers: Record<string, string> = {
-    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-    ...(options.headers as Record<string, string>),
-  };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
+  const headers = new Headers(options.headers);
+  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
+  const target = new URL(url);
+  const api = new URL(API_BASE);
+  if (token && target.origin === api.origin && target.pathname.startsWith(`${api.pathname.replace(/\/$/, '')}/`) && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
 
   const res = await fetch(url, {
     ...options,
@@ -25,8 +25,8 @@ export async function apiRequest<T = any>(
   const data = await res.json().catch(() => null);
 
   if (!res.ok) {
-    const errorMsg = data?.message || (Array.isArray(data?.message) ? data.message.join(', ') : 'API Request Failed');
-    throw new Error(errorMsg);
+    const errorMsg = Array.isArray(data?.message) ? data.message.join(', ') : data?.message || 'API Request Failed';
+    throw Object.assign(new Error(errorMsg), { status: res.status });
   }
 
   return data;

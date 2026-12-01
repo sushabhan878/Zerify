@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Post, Delete, Body, Param, Req } from '@nestjs/common';
 import { BrandService } from './brand.service';
+import { profileSummary } from '../../common/cache/profile-summary';
 import {
   UpdateBrandCompanyInfoDto,
   UpdateBrandCampaignGoalsDto,
@@ -29,6 +30,12 @@ export class BrandController {
   async getProfile(@Req() req: any) {
     const userId = this.extractUserId(req);
     return this.brandService.getProfile(userId);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Get('profile/summary')
+  async getProfileSummary(@Req() req: any) {
+    return profileSummary(await this.brandService.getProfile(this.extractUserId(req)));
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

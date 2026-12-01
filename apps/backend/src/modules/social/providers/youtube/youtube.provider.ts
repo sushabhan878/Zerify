@@ -120,36 +120,11 @@ export class YoutubeProvider implements ISocialProvider {
     const clientId = this.getClientId();
     const clientSecret = this.getClientSecret();
 
-    if (!clientId || !clientSecret || code.startsWith('mock_')) {
-      this.logger.log('Using mock YouTube channel data for local verification');
-      return [
-        {
-          platform: SocialPlatform.YOUTUBE,
-          platformUserId: 'UC_mock_channel_789',
-          username: 'Zerify Tech & Reviews',
-          displayName: 'Zerify Tech & Reviews',
-          profileUrl: 'https://youtube.com/@zerifyreviews',
-          avatar: 'https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?w=200&auto=format&fit=crop',
-          followerCount: 142000,
-          accessToken: `mock_yt_access_${Date.now()}`,
-          refreshToken: `mock_yt_refresh_${Date.now()}`,
-          expiresAt: new Date(Date.now() + 3600 * 1000),
-          rawData: {
-            channelId: 'UC_mock_channel_789',
-            channelTitle: 'Zerify Tech & Reviews',
-            channelDescription: 'Official Zerify YouTube Channel for tech and creator reviews',
-            customUrl: '@zerifyreviews',
-            thumbnailUrl: 'https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?w=200&auto=format&fit=crop',
-            subscriberCount: 142000,
-            videoCount: 184,
-            viewCount: BigInt(28500000),
-            country: 'IN',
-            publishedAt: new Date('2021-03-15'),
-            uploadsPlaylistId: 'UU_mock_channel_789',
-            bannerUrl: undefined,
-          },
-        },
-      ];
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('YouTube OAuth credentials (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET) are not configured');
+    }
+    if (!code || code.startsWith('mock_')) {
+      throw new BadRequestException('Invalid or simulated YouTube authorization code');
     }
 
     // 1. Exchange authorization code for tokens
@@ -385,11 +360,8 @@ export class YoutubeProvider implements ISocialProvider {
     const clientId = this.getClientId();
     const clientSecret = this.getClientSecret();
 
-    if (!clientId || !clientSecret || refreshToken.startsWith('mock_')) {
-      return {
-        accessToken: `mock_yt_refreshed_${Date.now()}`,
-        expiresAt: new Date(Date.now() + 3600 * 1000),
-      };
+    if (!clientId || !clientSecret || !refreshToken || refreshToken.startsWith('mock_')) {
+      throw new BadRequestException('YouTube OAuth refresh token or client configuration is invalid');
     }
 
     const res = await fetch('https://oauth2.googleapis.com/token', {

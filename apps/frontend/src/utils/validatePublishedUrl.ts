@@ -38,6 +38,10 @@ export function getExpectedUrlPlaceholder(platform?: string, contentType?: strin
     return 'https://www.linkedin.com/posts/...';
   }
 
+  if (p.includes('threads')) {
+    return 'https://www.threads.net/@username/post/...';
+  }
+
   return 'https://www.instagram.com/reel/C.../ or live public post URL';
 }
 
@@ -127,10 +131,16 @@ export function validatePublishedUrl(
     detectedType = 'Post';
   }
 
+  // 7. Threads
+  if ((host === 'threads.net' || host === 'threads.com') && /^\/(@[\w.-]+\/post\/[\w-]+|t\/[\w-]+)/.test(path)) {
+    detectedPlatform = 'Threads';
+    detectedType = 'Post';
+  }
+
   if (!detectedPlatform) {
     return {
       isValid: false,
-      error: 'Please enter a supported social media public post link (Instagram, Facebook, YouTube, TikTok, X, LinkedIn).',
+      error: 'Please enter a supported social media public post link (Instagram, Facebook, YouTube, TikTok, X, LinkedIn, Threads).',
     };
   }
 

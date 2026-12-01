@@ -192,6 +192,13 @@ export class PaymentRepository {
     },
     client: PrismaLike = this.prisma,
   ) {
+    // Serialize concurrent creation inside an active transaction so Postgres
+    // never hits P2002 + 25P02 aborted-transaction errors.
+    if (typeof (client as any).$queryRaw === 'function') {
+      const lockKey = `fa:${params.ownerType}:${params.ownerId ?? ''}:${params.accountType}:${params.currency}`;
+      await (client as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    }
+
     const existing = await client.financialAccount.findFirst({
       where: {
         ownerType: params.ownerType,
@@ -210,6 +217,31 @@ export class PaymentRepository {
         currency: params.currency,
         status: 'ACTIVE',
       },
+    });
+  }
+
+  async lockPaymentRow(paymentId: string, client: PrismaLike) {
+    if (typeof (client as any).$queryRaw === 'function') {
+      await (client as any).$queryRaw`SELECT id FROM zerify_payments WHERE id = ${paymentId} FOR UPDATE`;
+    }
+  }
+
+  async lockCampaignRow(campaignId: string, client: PrismaLike) {
+    if (typeof (client as any).$queryRaw === 'function') {
+      await (client as any).$queryRaw`SELECT id FROM campaigns WHERE id = ${campaignId} FOR UPDATE`;
+    }
+  }
+
+  async lockInfluencerRow(influencerProfileId: string, client: PrismaLike) {
+    if (typeof (client as any).$queryRaw === 'function') {
+      await (client as any).$queryRaw`SELECT id FROM influencer_profiles WHERE id = ${influencerProfileId} FOR UPDATE`;
+    }
+  }
+
+  async findCampaignParticipantsByCampaign(campaignId: string, client: PrismaLike = this.prisma) {
+    return client.campaignParticipant.findMany({
+      where: { campaignId },
+      select: { id: true, influencerProfileId: true, status: true },
     });
   }
 
@@ -560,7 +592,14 @@ export class PaymentRepository {
     return client.dispute.findFirst({
       where: {
         paymentId,
-        status: { in: [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW] },
+        status: {
+          in: [
+            DisputeStatus.OPEN,
+            DisputeStatus.UNDER_REVIEW,
+            DisputeStatus.WAITING_FOR_COMPANY,
+            DisputeStatus.WAITING_FOR_INFLUENCER,
+          ],
+        },
       },
     });
   }
@@ -570,7 +609,14 @@ export class PaymentRepository {
     return client.dispute.findFirst({
       where: {
         campaignId,
-        status: { in: [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW] },
+        status: {
+          in: [
+            DisputeStatus.OPEN,
+            DisputeStatus.UNDER_REVIEW,
+            DisputeStatus.WAITING_FOR_COMPANY,
+            DisputeStatus.WAITING_FOR_INFLUENCER,
+          ],
+        },
       },
     });
   }

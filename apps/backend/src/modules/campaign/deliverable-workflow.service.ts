@@ -72,7 +72,7 @@ export class DeliverableWorkflowService {
         filesList = [incomingUrl];
         // If it happens to be a live social URL and submitted as final, also link it
         const host = new URL(incomingUrl).hostname.toLowerCase();
-        const isSocial = /instagram\.com|youtube\.com|youtu\.be|tiktok\.com|twitter\.com|x\.com|linkedin\.com/.test(host);
+        const isSocial = /instagram\.com|youtube\.com|youtu\.be|tiktok\.com|twitter\.com|x\.com|linkedin\.com|threads\.net|threads\.com/.test(host);
         if (dto.isFinal && isSocial && !rules.requiresPreApproval) {
           publishedUrl = await this.checkUrl(tx, d, incomingUrl);
         }

@@ -223,3 +223,25 @@ Production-only dependency installation excludes both remaining chains. They are
 | [ws: Uninitialized memory disclosure](dependency-ws-ghsa-58qx-3vcg-4xpx.md) | Resolved |
 | [ws: Memory exhaustion DoS from tiny fragments and data chunks](dependency-ws-ghsa-96hv-2xvq-fx4p.md) | Resolved |
 | [Zod can exhaust memory while validating oversized constrained collections](dependency-zod-ghsa-mrhx-c7xc-m3w5.md) | Resolved |
+
+## 2026-12-01 Codebase Bug & Security Audit (`046`–`062`)
+
+| Issue | Date | Priority | Status |
+| --- | --- | --- | --- |
+| [046 — Frontend Build Break, Flaky Test, Jest Exclusion & CORS/Timers](046-frontend-build-flaky-test-and-cors-bootstrap.md) | 2026-12-01 | P1 | Resolved |
+| [047 — Payment Sandbox Backdoor, Order Ownership & Self-Refund](047-payment-sandbox-bypass-and-order-ownership.md) | 2026-12-01 | P0 | Resolved |
+| [048 — Wallet Withdrawal Race, Client Fee Manipulation & Dummy Banking](048-wallet-withdrawal-race-and-fee-manipulation.md) | 2026-12-01 | P0 | Resolved |
+| [049 — Payout KYC Self-Verify, Concurrent Drain & TDS Ledger Leak](049-payout-kyc-bypass-race-and-tds-ledger-leak.md) | 2026-12-01 | P0 | Resolved |
+| [050 — FeeEngine Imbalance, Ledger Race, Settlement & Dispute Bugs](050-fee-engine-ledger-and-settlement-integrity.md) | 2026-12-01 | P1 | Resolved |
+| [051 — Webhook Event Mapping, Attempt Counter, Replay & Amount Check](051-webhook-processing-retry-and-cashfree-mapping.md) | 2026-12-01 | P1 | Resolved |
+| [052 — Messaging Search IDOR, Attachment Hijack & Gateway Security](052-messaging-idor-attachment-and-gateway-security.md) | 2026-12-01 | P0 | Resolved |
+| [053 — Social OAuth/Sync IDOR, WS Token Leak, Mock Bypasses & Webhook Sig](053-social-oauth-idor-gateway-leak-and-mock-bypass.md) | 2026-12-01 | P0 | Resolved |
+| [054 — Auth OTP Brute-Force, OAuth Token Query Leak & Fake Signup Socials](054-auth-otp-oauth-and-account-registration-security.md) | 2026-12-01 | P0 | Resolved |
+| [055 — Influencer & Brand Profile Validation, Mass Assignment & Privacy](055-influencer-and-brand-profile-validation-and-privacy.md) | 2026-12-01 | P1 | Resolved |
+| [056 — Billing GST Cross-Profile IDOR, Name-Match & Check-Digit/Timer](056-billing-gst-idor-matching-and-verification-safety.md) | 2026-12-01 | P1 | Resolved |
+| [057 — Currency 1:1 Fallback, Upload Bloat/PDF, Mail OTP & VIP Access](057-currency-upload-mail-and-vip-access-hardening.md) | 2026-12-01 | P1 | Resolved |
+| [058 — Campaign Review Public Email Leak & Multi-Creator Constraint](058-review-email-leak-and-multi-creator-constraint.md) | 2026-12-01 | P1 | Resolved |
+| [059 — Campaign Discovery, Offer Counter-Rate, Deliverable & Participant Bugs](059-campaign-discovery-offer-deliverable-and-participant-bugs.md) | 2026-12-01 | P0 | Resolved |
+| [060 — Prisma Schema Cascade Chain, Indexes & Seed Defects](060-prisma-schema-integrity-and-seed-defects.md) | 2026-12-01 | P1 | Resolved |
+| [061 — Frontend Security, Stubbed Release, Counter-Offer, Hydration & Messaging](061-frontend-security-flows-state-and-messaging-bugs.md) | 2026-12-01 | P1 | Resolved |
+| [062 — Landing Page Duplicate IDs/Copy, Admin Env & Package Strictness](062-landing-page-admin-and-workspace-packages-bugs.md) | 2026-12-01 | P2 | Resolved |

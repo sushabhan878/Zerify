@@ -46,13 +46,6 @@ export class CampaignController {
     return this.campaignService.listBrandCampaigns(req.user.id);
   }
 
-  @Get('discover')
-  @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Discover open campaigns with rich filtering, search and sorting' })
-  async discoverCampaigns(@Req() req: any, @Query() query: DiscoverCampaignsQueryDto) {
-    return this.discoveryService.discoverCampaigns(query, req?.user?.id);
-  }
-
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get campaign details by ID' })

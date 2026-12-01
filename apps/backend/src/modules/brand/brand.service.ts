@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
+import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { BrandRepository } from './brand.repository';
 import {
   UpdateBrandCompanyInfoDto,
@@ -14,17 +14,11 @@ import {
 export class BrandService {
   constructor(
     private readonly brandRepository: BrandRepository,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: ReadCacheService,
   ) {}
 
-  private async clearCache(userId: string) {
-    try {
-      if (userId) {
-        await this.cacheManager.del(`brand:profile:${userId}`);
-      }
-    } catch (e) {
-      console.warn('Brand cache purge error:', e);
-    }
+  private async clearCache() {
+    await this.cacheManager.invalidate(['profiles', 'directory', 'campaigns']);
   }
 
   private async syncAndSaveCompletionPercentage(userId: string) {
@@ -49,15 +43,7 @@ export class BrandService {
       throw new BadRequestException('User ID is required.');
     }
 
-    const cacheKey = `brand:profile:${userId}`;
-    try {
-      const cached = await this.cacheManager.get<any>(cacheKey);
-      if (cached) {
-        return cached;
-      }
-    } catch (e) {
-      // Fallback to database
-    }
+    // Full settings include payment fields; only the display summary is cacheable.
 
     let profile = await this.brandRepository.findByUserId(userId);
     if (!profile) {
@@ -75,10 +61,6 @@ export class BrandService {
       completionPercentage,
     };
 
-    try {
-      await this.cacheManager.set(cacheKey, result, 300 * 1000);
-    } catch (e) {}
-
     return result;
   }
 
@@ -87,7 +69,7 @@ export class BrandService {
       throw new BadRequestException('User authentication session expired. Please log in again.');
     }
     if (dto.companyName) {
-      this.brandRepository.updateUserName(userId, dto.companyName).catch(() => {});
+      await this.brandRepository.updateUserName(userId, dto.companyName);
     }
     await this.brandRepository.upsertProfile(userId, {
       companyName: dto.companyName ?? undefined,
@@ -103,7 +85,7 @@ export class BrandService {
     });
 
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -118,7 +100,7 @@ export class BrandService {
     });
 
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -132,7 +114,7 @@ export class BrandService {
     }
     await this.brandRepository.addProduct(profile.id, dto);
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -146,7 +128,7 @@ export class BrandService {
     }
     await this.brandRepository.deleteProduct(productId, profile.id);
     await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return { success: true, message: 'Product removed successfully.' };
   }
 
@@ -165,7 +147,7 @@ export class BrandService {
     });
 
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -179,7 +161,7 @@ export class BrandService {
     });
 
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -192,7 +174,7 @@ export class BrandService {
     });
 
     const result = await this.syncAndSaveCompletionPercentage(userId);
-    await this.clearCache(userId);
+    await this.clearCache();
     return result;
   }
 
@@ -234,19 +216,7 @@ export class BrandService {
   }
 
   async getDiscoveryBrands() {
-    const cacheKey = 'brand:discovery:all';
-    try {
-      const cached = await this.cacheManager.get<any>(cacheKey);
-      if (cached) return cached;
-    } catch (e) {}
-
-    const brands = await this.brandRepository.findAllForDiscovery();
-    
-    try {
-      await this.cacheManager.set(cacheKey, brands, 60 * 1000);
-    } catch (e) {}
-
-    return brands;
+    return this.cacheManager.wrap('brand:discovery:all', () => this.brandRepository.findAllForDiscovery(), 60_000);
   }
 
   async toggleSavedCreator(userId: string | undefined, influencerId: string) {

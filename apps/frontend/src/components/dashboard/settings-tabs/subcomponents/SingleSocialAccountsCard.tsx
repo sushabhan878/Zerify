@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { writeProfileCache } from '@/lib/profile-cache';
 import React, { useState } from 'react';
 import {
   Globe,
@@ -145,7 +147,7 @@ export default function SingleSocialAccountsCard({
       if (res.ok) {
         const updatedData = await res.json();
         try {
-          localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(updatedData));
+          writeProfileCache('influencer', JSON.stringify(updatedData));
           window.dispatchEvent(new Event('zerify_influencer_profile_update'));
         } catch (e) { }
       }
@@ -192,7 +194,11 @@ export default function SingleSocialAccountsCard({
         if (payload.status === 'success') {
           if (onRefreshAccounts) onRefreshAccounts();
         } else if (payload.message) {
-          toastError(decodeURIComponent(payload.message));
+          let decodedMessage = String(payload.message);
+          try {
+            decodedMessage = decodeURIComponent(decodedMessage);
+          } catch {}
+          toastError(decodedMessage);
         }
         setConnectingId(null);
       }

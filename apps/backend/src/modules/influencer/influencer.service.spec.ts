@@ -37,6 +37,7 @@ describe('InfluencerService', () => {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
+      invalidate: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -77,6 +78,6 @@ describe('InfluencerService', () => {
     const updated = await service.updateProfile('user-123', updateDto);
     expect(updated).toBeDefined();
     expect(repository.updateProfile).toHaveBeenCalledWith('user-123', updateDto);
-    expect(mockCacheManager.del).toHaveBeenCalledWith('influencer:profile:user-123');
+    expect(mockCacheManager.invalidate).toHaveBeenCalledWith(['profiles', 'directory', 'campaigns']);
   });
 });

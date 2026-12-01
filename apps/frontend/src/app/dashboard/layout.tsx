@@ -166,8 +166,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <MessagingProvider>
-        <DashboardProvider>
+      <DashboardProvider>
+        <MessagingProvider>
           <Suspense
             fallback={
               <div className="h-screen w-screen bg-[#07090E] dark:bg-[#07090E] light:bg-slate-50 flex flex-col items-center justify-center text-white">
@@ -177,8 +177,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             <DashboardShell>{children}</DashboardShell>
           </Suspense>
-        </DashboardProvider>
-      </MessagingProvider>
+        </MessagingProvider>
+      </DashboardProvider>
     </ThemeProvider>
   );
 }

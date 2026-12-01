@@ -21,7 +21,7 @@ export const FAKE_INFLUENCERS = [
     minPricePerReel: 1200,
     currency: 'USD',
     responseTime: 'Within 6 hours',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
     pricingRange: '$1,200 – $3,500',
     paymentDetails: {
       bankName: 'JPMorgan Chase Bank',
@@ -51,7 +51,7 @@ export const FAKE_INFLUENCERS = [
       platformUserId: 'ig_marcustech_101',
       username: 'marcustech',
       handle: '@marcustech',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
       followerCount: 245000,
       engagementRate: 4.2,
       profileUrl: 'https://instagram.com/marcustech',
@@ -61,7 +61,7 @@ export const FAKE_INFLUENCERS = [
       metadata: {
         username: 'marcustech',
         displayName: 'Marcus Vance | Tech & AI',
-        avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
         bio: 'Tech reviewer & AI engineer. Unboxing future gadgets.',
         website: 'https://marcustech.io',
         profileUrl: 'https://instagram.com/marcustech',
@@ -1817,6 +1817,11 @@ async function main() {
         responseTime: item.responseTime,
         avatarUrl: item.avatarUrl,
         pricingRange: item.pricingRange,
+        totalFollowers: item.socialAccount?.followerCount ?? 0,
+        totalReach: (item.socialAccount?.performance?.[0]?.reach) ?? (item.socialAccount?.followerCount ?? 0) * 2,
+        avgEngagementRate: item.socialAccount?.engagementRate ?? 0,
+        completionPercentage: 100,
+        isOnboardingCompleted: true,
       },
       create: {
         userId: user.id,
@@ -1837,6 +1842,11 @@ async function main() {
         responseTime: item.responseTime,
         avatarUrl: item.avatarUrl,
         pricingRange: item.pricingRange,
+        totalFollowers: item.socialAccount?.followerCount ?? 0,
+        totalReach: (item.socialAccount?.performance?.[0]?.reach) ?? (item.socialAccount?.followerCount ?? 0) * 2,
+        avgEngagementRate: item.socialAccount?.engagementRate ?? 0,
+        completionPercentage: 100,
+        isOnboardingCompleted: true,
       },
     });
 
@@ -1885,16 +1895,27 @@ async function main() {
     if (item.socialAccount) {
       const sa = item.socialAccount;
       
-      // Delete existing social account for user & platform if exists
+      // Upsert SocialAccount instead of destructive delete to preserve foreign key relations
       const existingSa = await prisma.socialAccount.findFirst({
         where: { userId: user.id, platform: sa.platform },
       });
 
       if (existingSa) {
-        await prisma.socialAccount.delete({ where: { id: existingSa.id } });
-      }
-
-      await prisma.socialAccount.create({
+        await prisma.socialAccount.update({
+          where: { id: existingSa.id },
+          data: {
+            username: sa.username,
+            handle: sa.handle,
+            avatar: sa.avatar,
+            followerCount: sa.followerCount,
+            engagementRate: sa.engagementRate,
+            profileUrl: sa.profileUrl,
+            isVerified: sa.isVerified,
+            status: sa.status,
+          },
+        });
+      } else {
+        await prisma.socialAccount.create({
         data: {
           userId: user.id,
           platform: sa.platform,
@@ -1935,7 +1956,8 @@ async function main() {
             create: sa.contents,
           },
         },
-      });
+        });
+      }
     }
 
     count++;

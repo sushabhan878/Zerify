@@ -162,29 +162,6 @@ export class AuthRepository {
         },
       });
 
-      if (platform) {
-        const platformUpper = (platform || 'INSTAGRAM').toUpperCase();
-        let socialPlatform: SocialPlatform = SocialPlatform.INSTAGRAM;
-        if (Object.values(SocialPlatform).includes(platformUpper as SocialPlatform)) {
-          socialPlatform = platformUpper as SocialPlatform;
-        }
-
-        const handleStr = handle || `@${(name || 'creator').toLowerCase().replace(/\s+/g, '')}`;
-
-        await tx.socialAccount.create({
-          data: {
-            userId: user.id,
-            platform: socialPlatform,
-            platformUserId: `user_${user.id.slice(0, 8)}`,
-            username: handleStr.replace(/^@/, ''),
-            handle: handleStr,
-            isVerified: true,
-            accessToken: 'initial_registration_token',
-            status: SocialAccountStatus.CONNECTED,
-          },
-        });
-      }
-
       return tx.user.findUnique({
         where: { id: user.id },
         include: { brandProfile: true, influencer: true },

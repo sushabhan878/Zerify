@@ -1,6 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 
+const ALLOWED_UPLOAD_FOLDERS = new Set([
+  'zerify_assets',
+  'zerify_avatars',
+  'zerify_test',
+  'avatars',
+  'campaigns',
+  'deliverables',
+  'portfolios',
+  'messages',
+  'brands',
+  'influencers',
+]);
+const MAX_INLINE_FALLBACK_BYTES = 256 * 1024;
+
 @Injectable()
 export class FileUploadService {
   constructor() {
@@ -12,12 +26,16 @@ export class FileUploadService {
   }
 
   async generateUploadSignature(folder: string = 'zerify_assets') {
+    const cleanFolder = (folder || 'zerify_assets').trim();
+    if (!ALLOWED_UPLOAD_FOLDERS.has(cleanFolder) || cleanFolder.includes('..')) {
+      throw new Error('Invalid upload folder');
+    }
     const timestamp = Math.round(new Date().getTime() / 1000);
     const signature = cloudinary.utils.api_sign_request(
-      { timestamp, folder },
+      { timestamp, folder: cleanFolder },
       process.env.CLOUDINARY_API_SECRET || '',
     );
-    return { timestamp, signature, folder, cloudName: process.env.CLOUDINARY_CLOUD_NAME };
+    return { timestamp, signature, folder: cleanFolder, cloudName: process.env.CLOUDINARY_CLOUD_NAME };
   }
 
   /**
@@ -88,34 +106,43 @@ export class FileUploadService {
     file: { buffer: Buffer; mimetype?: string; originalname?: string },
     folder: string = 'zerify_avatars',
   ): Promise<{ url: string; publicId?: string }> {
+    const cleanFolder = (folder || 'zerify_avatars').trim();
+    if (!ALLOWED_UPLOAD_FOLDERS.has(cleanFolder) || cleanFolder.includes('..')) {
+      throw new Error('Invalid upload folder');
+    }
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    const resourceType = file.mimetype === 'application/pdf' ? 'raw' : 'image';
+    const isProduction = process.env.NODE_ENV === 'production';
 
     if (cloudName && apiKey && apiSecret) {
       return new Promise((resolve, reject) => {
         const uploadStream = cloudinary.uploader.upload_stream(
-          { folder, resource_type: 'image' },
+          { folder: cleanFolder, resource_type: resourceType },
           (error, result) => {
             if (error) {
-              // On error fallback to base64 data URI
-              const mime = file.mimetype || 'image/png';
-              const base64 = file.buffer.toString('base64');
-              return resolve({ url: `data:${mime};base64,${base64}` });
+              if (!isProduction && file.buffer.length <= MAX_INLINE_FALLBACK_BYTES) {
+                const mime = file.mimetype || 'image/png';
+                return resolve({ url: `data:${mime};base64,${file.buffer.toString('base64')}` });
+              }
+              return reject(new Error(`Cloudinary upload failed: ${error.message}`));
             }
             if (result) {
               return resolve({ url: result.secure_url, publicId: result.public_id });
             }
-            const mime = file.mimetype || 'image/png';
-            const base64 = file.buffer.toString('base64');
-            return resolve({ url: `data:${mime};base64,${base64}` });
+            return reject(new Error('Cloudinary returned an empty upload result'));
           },
         );
         uploadStream.end(file.buffer);
       });
     }
 
-    // Fallback if no Cloudinary keys set locally
+    if (isProduction || file.buffer.length > MAX_INLINE_FALLBACK_BYTES) {
+      throw new Error('Cloud file upload storage is required for this payload');
+    }
+
+    // Small local/test inline fallback when Cloudinary keys are unconfigured
     const mime = file.mimetype || 'image/png';
     const base64 = file.buffer.toString('base64');
     return { url: `data:${mime};base64,${base64}` };

@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState } from 'react';
 import { Users, CheckCircle, Check, Loader2, Sparkles, ShieldCheck, DollarSign, Calendar, Sliders } from 'lucide-react';
 
@@ -36,7 +38,7 @@ export default function BrandTargetInfluencersTab({ initialData, onSaveSuccess }
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_brand_profile_cache');
+        const stored = readProfileCache('brand');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -114,7 +116,7 @@ export default function BrandTargetInfluencersTab({ initialData, onSaveSuccess }
 
       const updatedProfile = await res.json();
       try {
-        localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(updatedProfile));
+        writeProfileCache('brand', JSON.stringify(updatedProfile));
         window.dispatchEvent(new Event('zerify_brand_profile_update'));
       } catch (e) {}
 

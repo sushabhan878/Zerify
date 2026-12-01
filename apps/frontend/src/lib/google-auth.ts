@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 export interface GoogleProfile {
   email: string;
   name: string;

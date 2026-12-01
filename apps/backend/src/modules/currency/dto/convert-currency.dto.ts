@@ -1,7 +1,11 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class ConvertCurrencyDto {
   @IsNotEmpty()
+  @Type(() => Number)
+  @IsNumber()
+  @IsPositive()
   amount: number | string;
 
   @IsNotEmpty()

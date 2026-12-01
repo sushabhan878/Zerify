@@ -11,7 +11,8 @@
     "dev:app": "turbo dev --filter=@zerify/frontend",
     "lint": "turbo lint",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
-    "test": "turbo test"
+    "test": "turbo test",
+    "cache:check": "node scripts/check-read-cache.cjs"
   },
   "workspaces": [
     "apps/*",

@@ -1,16 +1,7 @@
-import {
-  Injectable,
-  OnModuleInit,
-  BadRequestException,
-  NotFoundException,
-  ForbiddenException,
-  InternalServerErrorException,
-  Logger,
-  Inject,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, OnModuleInit, BadRequestException, NotFoundException, ForbiddenException, InternalServerErrorException, Logger, Inject, Optional } from '@nestjs/common';
+import * as nodeCrypto from 'crypto';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
+import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { ConfigService } from '@nestjs/config';
 import { SocialRepository } from './social.repository';
 import { SocialGateway } from './social.gateway';
@@ -38,7 +29,7 @@ export class SocialService implements OnModuleInit {
     private readonly twitterProvider: TwitterProvider,
     private readonly threadsProvider: ThreadsProvider,
     private readonly socialGateway: SocialGateway,
-    @Optional() @Inject(CACHE_MANAGER) private readonly cacheManager?: Cache,
+    @Optional() @Inject(CACHE_MANAGER) private readonly cacheManager?: ReadCacheService,
   ) { }
 
 
@@ -53,6 +44,7 @@ export class SocialService implements OnModuleInit {
         this.logger.error('Error during automated background sync cycle:', err);
       });
     }, 15 * 60 * 1000);
+    this.syncTimer.unref?.();
   }
 
   onModuleDestroy() {
@@ -71,17 +63,25 @@ export class SocialService implements OnModuleInit {
   }
 
 
+  private getBackendUrl(): string {
+    return (
+      this.configService.get<string>('BACKEND_URL') ||
+      process.env.BACKEND_URL ||
+      'http://localhost:4000/api/v1'
+    ).replace(/\/+$/, '');
+  }
+
   private getMetaRedirectUri(): string {
     return (
       this.configService.get<string>('META_REDIRECT_URI') ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/meta/callback'
+      `${this.getBackendUrl()}/social/meta/callback`
     );
   }
 
   private getInstagramRedirectUri(): string {
     return (
       this.configService.get<string>('INSTAGRAM_REDIRECT_URI') ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/instagram/callback'
+      `${this.getBackendUrl()}/social/instagram/callback`
     );
   }
 
@@ -110,7 +110,7 @@ export class SocialService implements OnModuleInit {
   private getYouTubeRedirectUri(): string {
     return (
       this.configService.get<string>('YOUTUBE_REDIRECT_URI') ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/youtube/callback'
+      `${this.getBackendUrl()}/social/youtube/callback`
     );
   }
 
@@ -125,7 +125,7 @@ export class SocialService implements OnModuleInit {
     return (
       this.configService.get<string>('LINKEDIN_REDIRECT_URI') ||
       process.env.LINKEDIN_REDIRECT_URI ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/linkedin/callback'
+      `${this.getBackendUrl()}/social/linkedin/callback`
     );
   }
 
@@ -140,7 +140,7 @@ export class SocialService implements OnModuleInit {
     return (
       this.configService.get<string>('X_REDIRECT_URI') ||
       this.configService.get<string>('TWITTER_REDIRECT_URI') ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/x/callback'
+      `${this.getBackendUrl()}/social/x/callback`
     );
   }
 
@@ -155,7 +155,7 @@ export class SocialService implements OnModuleInit {
   private getThreadsRedirectUri(): string {
     return (
       this.configService.get<string>('THREADS_REDIRECT_URI') ||
-      'https://gyration-dragging-freebie.ngrok-free.dev/api/v1/social/threads/callback'
+      `${this.getBackendUrl()}/social/threads/callback`
     );
   }
 
@@ -381,6 +381,14 @@ export class SocialService implements OnModuleInit {
 
       let savedCount = 0;
       for (const profile of profiles) {
+        const collision = await this.socialRepository.findByPlatformAndPlatformUserId(
+          SocialPlatform.INSTAGRAM,
+          profile.platformUserId,
+        );
+        if (collision && collision.userId !== userId && collision.status === 'CONNECTED') {
+          this.logger.warn(`Collision detected: Instagram ${profile.platformUserId} already connected to another user`);
+          continue;
+        }
         const encryptedAccessToken = encryptToken(profile.accessToken);
         const encryptedRefreshToken = profile.refreshToken
           ? encryptToken(profile.refreshToken)
@@ -469,6 +477,14 @@ export class SocialService implements OnModuleInit {
       let savedCount = 0;
 
       for (const profile of profiles) {
+        const collision = await this.socialRepository.findByPlatformAndPlatformUserId(
+          SocialPlatform.YOUTUBE,
+          profile.platformUserId,
+        );
+        if (collision && collision.userId !== userId && collision.status === 'CONNECTED') {
+          this.logger.warn(`Collision detected: YouTube ${profile.platformUserId} already connected to another user`);
+          continue;
+        }
         let encryptedAccessToken = encryptToken(profile.accessToken);
         let encryptedRefreshToken: string | null = null;
 
@@ -1849,18 +1865,21 @@ export class SocialService implements OnModuleInit {
 
     const targetId = existing ? existing.id : accountId;
     await this.socialRepository.disconnectAccount(targetId, userId);
+    await this.socialRepository.recalculateInfluencerMetrics?.(userId);
 
-    if (this.cacheManager) {
-      try {
-        if (userId) {
-          await this.cacheManager.del(`influencer:profile:${userId}`);
-        }
-        await this.cacheManager.del(`influencer:profile:first`);
-      } catch (err) {
-        this.logger.warn('Error clearing influencer cache on disconnect:', err);
-      }
-    }
+    if (this.cacheManager) await this.cacheManager.invalidate(['profiles', 'directory', 'campaigns']);
     return { success: true, id: targetId };
+  }
+
+  async assertAccountOwnership(userId: string, accountId: string) {
+    const existing = await this.socialRepository.findById(accountId);
+    if (!existing) {
+      throw new NotFoundException('Social account not found');
+    }
+    if (existing.userId !== userId) {
+      throw new ForbiddenException('You do not have permission to access this social account');
+    }
+    return existing;
   }
 
   async getAccountAnalytics(socialAccountId: string) {
@@ -1901,9 +1920,14 @@ export class SocialService implements OnModuleInit {
       );
     }
 
-    this.logger.log(`Received Meta Webhook Verification Request. Mode: ${mode}, Token matched: ${token === configuredToken}`);
+    const expectedBuf = Buffer.from(configuredToken, 'utf8');
+    const providedBuf = Buffer.from(String(token || ''), 'utf8');
+    const matched =
+      expectedBuf.length === providedBuf.length && nodeCrypto.timingSafeEqual(expectedBuf, providedBuf);
 
-    if (mode === 'subscribe' && token === configuredToken) {
+    this.logger.log(`Received Meta Webhook Verification Request. Mode: ${mode}, Token matched: ${matched}`);
+
+    if (mode === 'subscribe' && matched) {
       this.logger.log('Meta Webhook verification succeeded. Returning hub.challenge');
       return challenge || 'OK';
     }
@@ -2981,6 +3005,24 @@ export class SocialService implements OnModuleInit {
         name: page.name,
         avatar: page.pictureUrl,
       });
+    }
+
+    // Disconnect previously connected pages that were deselected
+    const selectedSet = new Set(selectedPageIds);
+    const existingPages = await (this.socialRepository.findPagesByUserId?.(userId) ?? Promise.resolve([]));
+    for (const existingPage of existingPages) {
+      if (
+        existingPage.status === 'CONNECTED' &&
+        existingPage.platformUserId &&
+        !selectedSet.has(existingPage.platformUserId)
+      ) {
+        await this.socialRepository.disconnectAccount(existingPage.id, userId);
+      }
+    }
+
+    await this.socialRepository.recalculateInfluencerMetrics?.(userId);
+    if (this.cacheManager) {
+      await this.cacheManager.invalidate(['profiles', 'directory', 'campaigns']);
     }
 
     return {

@@ -259,6 +259,10 @@ export class OfferService {
       throw new NotFoundException('Offer not found');
     }
 
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
+    }
+
     const snapshot = (offer.termsSnapshot as Record<string, any>) || {};
     const isBrandRejectingCounter =
       Boolean(snapshot.isCounterOffer) &&
@@ -335,10 +339,15 @@ export class OfferService {
       throw new BadRequestException(`Cannot counter offer in ${offer.status} status`);
     }
 
+    if (offer.responseDeadline && new Date() > new Date(offer.responseDeadline)) {
+      await this.repository.updateOfferStatus(offerId, OfferStatus.OFFER_EXPIRED);
+      throw new BadRequestException('This offer has expired');
+    }
+
     const existingSnapshot = (offer.termsSnapshot as Record<string, any>) || {};
 
     if (isBrand) {
-      // Brand counters an existing counter offer
+      // Brand counters an existing offer and updates binding offer compensation
       const updatedTermsSnapshot = {
         ...existingSnapshot,
         isCounterOffer: true,
@@ -350,7 +359,14 @@ export class OfferService {
         counterAt: new Date().toISOString(),
       };
 
-      await this.updatePendingOffer(offer, { termsSnapshot: updatedTermsSnapshot }, {
+      await this.updatePendingOffer(
+        offer,
+        {
+          compensationAmount: dto.proposedAmount,
+          compensationCurrency: dto.proposedCurrency || offer.compensationCurrency || 'USD',
+          termsSnapshot: updatedTermsSnapshot,
+        },
+        {
           status: ApplicationStatus.OFFER_SENT,
           proposedAmount: dto.proposedAmount,
           proposedCurrency: dto.proposedCurrency || offer.compensationCurrency || 'USD',
@@ -359,7 +375,8 @@ export class OfferService {
             `Brand submitted counter offer of ${dto.proposedCurrency || '$'}${dto.proposedAmount}`,
           reviewNotes: 'BRAND_COUNTER_OFFER',
           submittedAt: new Date(),
-      });
+        },
+      );
 
       try {
         const brandUserId = offer.application.campaign.brandProfile?.userId;
@@ -463,6 +480,10 @@ export class OfferService {
       throw new NotFoundException('Offer not found');
     }
 
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
+    }
+
     if (offer.application.influencerProfile.userId !== userId) {
       throw new ForbiddenException('You can only cancel your own counter offers');
     }
@@ -495,6 +516,10 @@ export class OfferService {
     const offer = await this.repository.findOfferById(offerId);
     if (!offer) {
       throw new NotFoundException('Offer not found');
+    }
+
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
     }
 
     if (offer.application.campaign.brandProfile.userId !== userId) {
@@ -557,6 +582,15 @@ export class OfferService {
       throw new BadRequestException('Invitations can only be sent for active campaigns');
     }
 
+    if (campaign.maxParticipants) {
+      const joinedCount = await this.prisma.campaignParticipant.count({
+        where: { campaignId, status: { not: 'PARTICIPANT_CANCELLED' } },
+      });
+      if (joinedCount >= campaign.maxParticipants) {
+        throw new BadRequestException('Campaign has already reached its maximum number of participants');
+      }
+    }
+
     // Resolve influencer profile by id or userId
     let influencer = await this.prisma.influencerProfile.findUnique({
       where: { id: dto.influencerProfileId },
@@ -595,24 +629,21 @@ export class OfferService {
       throw new BadRequestException('Already invited for this campaign');
     }
 
-    // Resolve or create social account
-    let socialAccount =
-      influencer.user?.socialAccounts?.[0] ||
-      (await this.prisma.socialAccount.findFirst({
-        where: { userId: influencer.userId },
-      }));
+    // Resolve existing connected social account (never synthesize fake placeholder tokens)
+    const connectedAccounts =
+      influencer.user?.socialAccounts?.length
+        ? influencer.user.socialAccounts
+        : await this.prisma.socialAccount.findMany({
+            where: { userId: influencer.userId },
+          });
+
+    const socialAccount =
+      connectedAccounts.find((a) => a.status === 'CONNECTED') || connectedAccounts[0];
 
     if (!socialAccount) {
-      socialAccount = await this.prisma.socialAccount.create({
-        data: {
-          userId: influencer.userId,
-          platform: 'INSTAGRAM',
-          platformUserId: `user_${influencer.userId}`,
-          username: influencer.handle?.replace('@', '') || influencer.user?.name || 'creator',
-          handle: influencer.handle || `@${influencer.user?.name || 'creator'}`,
-          accessToken: 'placeholder_token',
-        },
-      });
+      throw new BadRequestException(
+        'Creator must connect at least one social media account before receiving a direct invitation',
+      );
     }
 
     // Find or create CampaignApplication

@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Instagram,
@@ -238,13 +240,13 @@ function buildInitialAccountsFromCache(initialData?: any): SocialAccountItem[] {
 
   if (typeof window !== 'undefined') {
     try {
-      const socialStored = localStorage.getItem('zerify_social_accounts_cache');
+      const socialStored = readProfileCache('social');
       if (socialStored) dbAccounts = JSON.parse(socialStored);
 
       const profileStored =
         initialData ||
-        (localStorage.getItem('zerify_influencer_profile_cache')
-          ? JSON.parse(localStorage.getItem('zerify_influencer_profile_cache')!)
+        (readProfileCache('influencer')
+          ? JSON.parse(readProfileCache('influencer')!)
           : null);
       if (profileStored) {
         const userSocials = profileStored.user?.socialAccounts || profileStored.connectedAccounts;
@@ -326,7 +328,7 @@ export default function SocialAccountsTab({ initialData, onSaveSuccess }: Social
       if (res.ok) {
         const updatedData = await res.json();
         try {
-          localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(updatedData));
+          writeProfileCache('influencer', JSON.stringify(updatedData));
           window.dispatchEvent(new Event('zerify_influencer_profile_update'));
         } catch (e) { }
       }

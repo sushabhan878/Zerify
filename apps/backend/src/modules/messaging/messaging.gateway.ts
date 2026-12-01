@@ -9,6 +9,7 @@ import {
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
+import { isAllowedCorsOrigin } from '../../common/cors.config';
 import { MessagingRepository } from './messaging.repository';
 import { MessageService } from './message.service';
 import { PresenceService } from './presence.service';
@@ -31,7 +32,19 @@ interface SocketUser {
 const MESSAGE_RATE_LIMIT = 60;
 const RATE_WINDOW_MS = 60_000;
 
-@WebSocketGateway({ cors: { origin: '*' }, namespace: '/messaging' })
+@WebSocketGateway({
+  cors: {
+    origin: (origin, callback) => {
+      if (isAllowedCorsOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed`), false);
+    },
+    credentials: true,
+  },
+  namespace: '/messaging',
+})
 export class MessagingGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, MessagingEmitter
 {
@@ -40,7 +53,7 @@ export class MessagingGateway
 
   private readonly logger = new Logger(MessagingGateway.name);
 
-  /** socketId → timestamps of recent sends, for rate limiting. */
+  /** userId → timestamps of recent sends, for rate limiting. */
   private readonly sendTimestamps = new Map<string, number[]>();
 
   constructor(
@@ -77,21 +90,31 @@ export class MessagingGateway
       }
 
       const user = await this.repository.findUserById(payload.sub);
-      if (!user) {
-        return this.reject(client, MESSAGING_ERRORS.UNAUTHORIZED);
+      if (!user || !client.connected) {
+        if (client.connected) {
+          return this.reject(client, MESSAGING_ERRORS.UNAUTHORIZED);
+        }
+        return;
       }
 
       const socketUser: SocketUser = { id: user.id, name: user.name, role: user.role };
       client.data.user = socketUser;
+      client.data.conversationIds = new Set<string>();
 
       // Personal room: sidebar updates and notifications for conversations the
       // user has not opened.
       client.join(userRoom(user.id));
       this.presence.setOnline(user.id, client.id);
 
+      const totalUnread = await this.repository.getTotalUnreadCount(user.id);
+      if (!client.connected) {
+        this.presence.setOffline(user.id, client.id);
+        return;
+      }
+
       client.emit(WS_OUT.CONNECTED, {
         userId: user.id,
-        totalUnread: await this.repository.getTotalUnreadCount(user.id),
+        totalUnread,
       });
 
       await this.broadcastPresence(user.id);
@@ -130,6 +153,11 @@ export class MessagingGateway
       });
     }
 
+    if (!client.connected) return;
+    if (!(client.data.conversationIds instanceof Set)) {
+      client.data.conversationIds = new Set<string>();
+    }
+    client.data.conversationIds.add(payload.conversationId);
     client.join(conversationRoom(payload.conversationId));
     client.emit(WS_OUT.CONVERSATION_JOINED, { conversationId: payload.conversationId });
   }
@@ -137,6 +165,9 @@ export class MessagingGateway
   @SubscribeMessage(WS_IN.CONVERSATION_LEAVE)
   handleLeave(client: Socket, payload: { conversationId?: string }) {
     if (!payload?.conversationId) return;
+    if (client.data?.conversationIds instanceof Set) {
+      client.data.conversationIds.delete(payload.conversationId);
+    }
     client.leave(conversationRoom(payload.conversationId));
   }
 
@@ -155,14 +186,22 @@ export class MessagingGateway
     const user = this.requireUser(client);
     if (!user) return;
 
-    if (!payload?.conversationId) {
+    if (!payload?.conversationId || typeof payload.conversationId !== 'string') {
       return client.emit(WS_OUT.MESSAGE_FAILED, {
         clientMessageId: payload?.clientMessageId,
         code: MESSAGING_ERRORS.CONVERSATION_NOT_FOUND,
       });
     }
 
-    if (!this.consumeRateLimit(client.id)) {
+    if (payload.content !== undefined && typeof payload.content !== 'string') {
+      return client.emit(WS_OUT.MESSAGE_FAILED, {
+        conversationId: payload.conversationId,
+        clientMessageId: payload.clientMessageId,
+        code: MESSAGING_ERRORS.MESSAGE_EMPTY,
+      });
+    }
+
+    if (!this.consumeRateLimit(user.id)) {
       return client.emit(WS_OUT.MESSAGE_FAILED, {
         conversationId: payload.conversationId,
         clientMessageId: payload.clientMessageId,
@@ -249,6 +288,11 @@ export class MessagingGateway
     const participant = await this.repository.findParticipant(payload.conversationId, user.id);
     if (!participant) return;
 
+    if (!(client.data.conversationIds instanceof Set)) {
+      client.data.conversationIds = new Set<string>();
+    }
+    client.data.conversationIds.add(payload.conversationId);
+
     this.presence.startTyping(payload.conversationId, user.id);
     client.to(conversationRoom(payload.conversationId)).emit(WS_OUT.TYPING_START, {
       conversationId: payload.conversationId,
@@ -261,6 +305,7 @@ export class MessagingGateway
   handleTypingStop(client: Socket, payload: { conversationId?: string }) {
     const user = this.requireUser(client);
     if (!user || !payload?.conversationId) return;
+    if (!client.data?.conversationIds?.has?.(payload.conversationId)) return;
 
     this.presence.stopTyping(payload.conversationId, user.id);
     client.to(conversationRoom(payload.conversationId)).emit(WS_OUT.TYPING_STOP, {
@@ -270,11 +315,16 @@ export class MessagingGateway
   }
 
   @SubscribeMessage(WS_IN.PRESENCE_QUERY)
-  handlePresenceQuery(client: Socket, payload: { userIds?: string[] }) {
+  async handlePresenceQuery(client: Socket, payload: { userIds?: string[] }) {
     const user = this.requireUser(client);
     if (!user) return;
 
-    const ids = Array.isArray(payload?.userIds) ? payload.userIds.slice(0, 100) : [];
+    const requested = Array.isArray(payload?.userIds)
+      ? payload.userIds.filter((id): id is string => typeof id === 'string').slice(0, 100)
+      : [];
+    const peers = new Set(await this.repository.findConversationPeerIds(user.id));
+    peers.add(user.id);
+    const ids = requested.filter((id) => peers.has(id));
     client.emit(WS_OUT.PRESENCE_UPDATE, {
       users: ids.map((id) => this.presence.presenceFor(id)),
     });
@@ -297,13 +347,16 @@ export class MessagingGateway
     if (typeof fromAuth === 'string' && fromAuth.length > 0) {
       return fromAuth.replace(/^Bearer\s+/i, '');
     }
-    const fromQuery = client.handshake?.query?.token;
-    if (typeof fromQuery === 'string' && fromQuery.length > 0) {
-      return fromQuery.replace(/^Bearer\s+/i, '');
-    }
     const header = client.handshake?.headers?.authorization;
     if (typeof header === 'string' && header.length > 0) {
       return header.replace(/^Bearer\s+/i, '');
+    }
+    const cookieHeader = client.handshake?.headers?.cookie;
+    if (typeof cookieHeader === 'string' && cookieHeader.length > 0) {
+      const match = cookieHeader.match(/(?:^|;\s*)zerify_token=([^;]+)/);
+      if (match?.[1]) {
+        return decodeURIComponent(match[1]);
+      }
     }
     return null;
   }

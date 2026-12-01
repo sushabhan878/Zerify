@@ -14,7 +14,7 @@ export default function Hero() {
   const [count] = useState(2840);
 
   return (
-    <section id="waitlist" className="relative min-h-screen lg:min-h-0 lg:h-screen lg:max-h-[980px] flex items-center pt-36 pb-20 lg:pt-28 lg:pb-16 overflow-hidden bg-[#07090E]">
+    <section id="hero" className="relative min-h-screen lg:min-h-0 lg:h-screen lg:max-h-[980px] flex items-center pt-36 pb-20 lg:pt-28 lg:pb-16 overflow-hidden bg-[#07090E]">
       {/* Interactive Cursor-Reactive Dotted Grid Background */}
       <InteractiveDotGrid />
 

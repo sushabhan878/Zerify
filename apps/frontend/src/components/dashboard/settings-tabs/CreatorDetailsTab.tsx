@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
 import SingleCreatorDetailsCard from './subcomponents/SingleCreatorDetailsCard';
@@ -18,7 +20,7 @@ export default function CreatorDetailsTab({ initialData, onSaveSuccess }: Creato
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_influencer_profile_cache');
+        const stored = readProfileCache('influencer');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -94,7 +96,7 @@ export default function CreatorDetailsTab({ initialData, onSaveSuccess }: Creato
           if (data.responseTime) setResponseTime(data.responseTime);
 
           try {
-            localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(data));
+            writeProfileCache('influencer', JSON.stringify(data));
           } catch (e) {}
         }
       } catch (err) {
@@ -137,7 +139,7 @@ export default function CreatorDetailsTab({ initialData, onSaveSuccess }: Creato
       if (res.ok) {
         const updatedData = await res.json();
         try {
-          localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(updatedData));
+          writeProfileCache('influencer', JSON.stringify(updatedData));
           window.dispatchEvent(new Event('zerify_influencer_profile_update'));
         } catch (e) {}
       }

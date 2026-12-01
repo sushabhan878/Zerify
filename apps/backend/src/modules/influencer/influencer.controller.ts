@@ -1,7 +1,8 @@
-import { Controller, Get, Put, Post, Body, Req } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Put, Post, Body, Req } from '@nestjs/common';
 import { InfluencerService } from './influencer.service';
+import { profileSummary } from '../../common/cache/profile-summary';
 import { NetworkService } from './network.service';
-import { UpdateInfluencerProfileDto } from './dto/update-profile.dto';
+import { UpdateInfluencerProfileDto, UpdatePaymentDetailsDto } from './dto/update-profile.dto';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { UseGuards, SetMetadata } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -30,6 +31,12 @@ export class InfluencerController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Get('profile/summary')
+  async getProfileSummary(@Req() req: any) {
+    return profileSummary(await this.influencerService.getProfile(this.extractUserId(req)));
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('profile')
   @ApiOperation({ summary: 'Update influencer basic info and profile details' })
   @ApiResponse({ status: 200, description: 'Influencer profile updated successfully.' })
@@ -49,27 +56,33 @@ export class InfluencerController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('social-accounts')
   @ApiOperation({ summary: 'Update connected social accounts' })
-  async updateSocialAccounts(@Req() req: any, @Body() body: any) {
+  async updateSocialAccounts(@Req() req: any, @Body() body: Record<string, any> | any[]) {
     const userId = this.extractUserId(req);
-    const accounts = Array.isArray(body) ? body : body.accounts || [];
+    const accounts = Array.isArray(body) ? body : body?.accounts;
+    if (!Array.isArray(accounts)) {
+      throw new BadRequestException('accounts must be an array');
+    }
     return this.influencerService.updateSocialAccounts(userId, accounts);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('portfolio')
   @ApiOperation({ summary: 'Update portfolio deliverables' })
-  async updatePortfolio(@Req() req: any, @Body() body: any) {
+  async updatePortfolio(@Req() req: any, @Body() body: Record<string, any> | any[]) {
     const userId = this.extractUserId(req);
-    const items = Array.isArray(body) ? body : body.items || [];
+    const items = Array.isArray(body) ? body : body?.items;
+    if (!Array.isArray(items)) {
+      throw new BadRequestException('items must be an array');
+    }
     return this.influencerService.updatePortfolio(userId, items);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Put('payment-details')
   @ApiOperation({ summary: 'Update payout bank and tax details' })
-  async updatePaymentDetails(@Req() req: any, @Body() body: any) {
+  async updatePaymentDetails(@Req() req: any, @Body() dto: UpdatePaymentDetailsDto) {
     const userId = this.extractUserId(req);
-    return this.influencerService.updatePaymentDetails(userId, body);
+    return this.influencerService.updatePaymentDetails(userId, dto);
   }
 
   @Get('discovery')

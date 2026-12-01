@@ -353,15 +353,26 @@ export class InfluencerRepository {
 
   async findAllForDiscovery() {
     const profiles = await this.prisma.influencerProfile.findMany({
+      take: 200,
       include: {
         user: {
           select: {
             id: true,
-            email: true,
             name: true,
             role: true,
             socialAccounts: {
-              include: {
+              where: { status: SocialAccountStatus.CONNECTED },
+              select: {
+                id: true,
+                platform: true,
+                username: true,
+                handle: true,
+                avatar: true,
+                followerCount: true,
+                engagementRate: true,
+                profileUrl: true,
+                isVerified: true,
+                status: true,
                 audienceGenders: true,
                 audienceAgeGroups: true,
                 audienceCountries: true,
@@ -377,7 +388,15 @@ export class InfluencerRepository {
       orderBy: { updatedAt: 'desc' },
     });
     return profiles.map(({ phoneCode, phoneNumber, dob, hearAboutUs, user, ...profile }) => ({
-      ...profile, user: { id: user.id, name: user.name, role: user.role, socialAccounts: user.socialAccounts },
+      ...profile,
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        socialAccounts: (user.socialAccounts || [])
+          .filter((sa: any) => !sa.status || sa.status === SocialAccountStatus.CONNECTED)
+          .map(({ accessToken, refreshToken, tokenSecret, ...sa }: any) => sa),
+      },
     }));
   }
 

@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import DealsKpiBanner from './deals/DealsKpiBanner';
@@ -81,6 +83,8 @@ export default function ActiveDealsSection() {
       setIsLoading(false);
     }
   }, []);
+
+  useReadRefresh('campaigns', () => loadDealsAndCampaigns());
 
   useEffect(() => {
     loadDealsAndCampaigns();

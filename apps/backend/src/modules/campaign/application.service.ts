@@ -145,20 +145,23 @@ export class ApplicationService {
       throw new BadRequestException('Applications for this campaign have been closed');
     }
 
-    // Verify or resolve social account for this user
-    let socialAccount = await this.prisma.socialAccount.findFirst({
-      where: {
-        id: dto.socialAccountId,
-        userId,
-      },
-      include: {
-        metadata: true,
-      },
-    });
+    // Verify or resolve connected social account for this user
+    let socialAccount = dto.socialAccountId
+      ? await this.prisma.socialAccount.findFirst({
+          where: {
+            id: dto.socialAccountId,
+            userId,
+            status: 'CONNECTED',
+          },
+          include: {
+            metadata: true,
+          },
+        })
+      : null;
 
     if (!socialAccount) {
       const userAccounts = await this.prisma.socialAccount.findMany({
-        where: { userId },
+        where: { userId, status: 'CONNECTED' },
         include: { metadata: true },
       });
 

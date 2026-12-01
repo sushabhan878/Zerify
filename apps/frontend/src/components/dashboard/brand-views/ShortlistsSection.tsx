@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { Users } from 'lucide-react';
 import { CampaignApplicationItem, ApplicationService } from '@/services/application.service';
@@ -78,6 +80,8 @@ export default function ShortlistsSection() {
       setIsLoading(false);
     }
   };
+
+  useReadRefresh('campaigns', () => loadData());
 
   useEffect(() => {
     loadData();

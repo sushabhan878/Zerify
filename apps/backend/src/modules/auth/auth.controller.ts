@@ -113,8 +113,22 @@ export class AuthController {
     const fallbackRedirect =
       redirectUri ||
       process.env.GOOGLE_REDIRECT_URI ||
-      'http://localhost:3000/social/callback';
-    const authUrl = this.authService.getGoogleAuthUrl(fallbackRedirect, state || 'google_login');
+      `${process.env.BACKEND_URL || 'http://localhost:4000/api/v1'}/auth/google/callback`;
+    let role: 'BRAND' | 'INFLUENCER' | undefined;
+    let action: 'login' | 'register' = 'login';
+    if (state) {
+      try {
+        const parsed = JSON.parse(decodeURIComponent(state));
+        if (parsed.role === 'BRAND' || parsed.role === 'INFLUENCER') role = parsed.role;
+        if (parsed.action === 'register') action = 'register';
+      } catch {
+        if (state.includes('BRAND')) role = 'BRAND';
+        else if (state.includes('INFLUENCER')) role = 'INFLUENCER';
+        if (state.includes('register')) action = 'register';
+      }
+    }
+    const signedState = this.authService.createGoogleOAuthState({ role: role as any, action });
+    const authUrl = this.authService.getGoogleAuthUrl(fallbackRedirect, signedState);
     return { url: authUrl };
   }
 
@@ -128,20 +142,7 @@ export class AuthController {
     const frontendBaseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     try {
       const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:4000/api/v1'}/auth/google/callback`;
-      let role: any = undefined;
-      let action: any = 'login';
-
-      if (state) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(state));
-          role = parsed.role;
-          action = parsed.action || action;
-        } catch {
-          if (state.includes('BRAND')) role = 'BRAND';
-          if (state.includes('INFLUENCER')) role = 'INFLUENCER';
-          if (state.includes('register')) action = 'register';
-        }
-      }
+      const { role, action } = this.authService.verifyGoogleOAuthState(state);
 
       const result = await this.authService.googleAuth({
         code,
@@ -151,9 +152,14 @@ export class AuthController {
       });
 
       if (result.accessToken) {
-        return res.redirect(
-          `${frontendBaseUrl}/social/callback?status=success&token=${result.accessToken}&user=${encodeURIComponent(JSON.stringify(result.user))}`,
-        );
+        res.cookie('zerify_token', result.accessToken, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+        });
+        return res.redirect(`${frontendBaseUrl}/social/callback?status=success`);
       }
 
       if (result.requiresRegistration && result.googleProfile) {

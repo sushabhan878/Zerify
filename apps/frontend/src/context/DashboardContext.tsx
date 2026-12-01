@@ -2,6 +2,9 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { useApiQuery } from '@/hooks/useApiQuery';
+import { clearProfileCache } from '@/lib/profile-cache';
+import { resetReadCache } from '@/lib/query-cache';
 
 export interface DashboardContextType {
   user: any;
@@ -67,6 +70,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [isResizing]);
 
   const handleLogout = useCallback(() => {
+    resetReadCache();
+    clearProfileCache();
     localStorage.removeItem('zerify_token');
     localStorage.removeItem('zerify_user');
     localStorage.removeItem('token');
@@ -100,6 +105,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem('zerify_token', storedToken);
           }
         }
+        if (storedToken && !localStorage.getItem('zerify_token')) localStorage.setItem('zerify_token', storedToken);
 
         let storedUser = localStorage.getItem('zerify_user');
         if (!storedUser && storedToken) {
@@ -144,84 +150,34 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('zerify_auth_change', loadUser);
   }, [router]);
 
+  const profileRole = user?.role === 'BRAND' ? 'brand' : 'influencer';
+  const summary = useApiQuery<any>(`/${profileRole}/profile/summary`, Boolean(user?.id));
+  const refetchSummary = summary.refetch;
+
   useEffect(() => {
-    const handleProfileUpdate = () => {
-      const cachedBrand = typeof window !== 'undefined' ? localStorage.getItem('zerify_brand_profile_cache') : null;
-      if (cachedBrand) {
-        try {
-          setBrandProfile(JSON.parse(cachedBrand));
-        } catch (e) {}
-      }
+    setBrandProfile(profileRole === 'brand' ? summary.data ?? null : null);
+    setInfluencerProfile(profileRole === 'influencer' ? summary.data ?? null : null);
+    if (summary.data?.currency) {
+      localStorage.setItem('zerify_preferred_currency', summary.data.currency);
+      window.dispatchEvent(new Event('zerify_currency_change'));
+    }
+  }, [summary.data, profileRole, user?.id]);
 
-      const cachedInfluencer = typeof window !== 'undefined' ? localStorage.getItem('zerify_influencer_profile_cache') : null;
-      if (cachedInfluencer) {
-        try {
-          setInfluencerProfile(JSON.parse(cachedInfluencer));
-        } catch (e) {}
-      }
-    };
-
-    handleProfileUpdate();
-
-    const fetchProfiles = async () => {
-      try {
-        const token = localStorage.getItem('zerify_token');
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-        const headers = { Authorization: token ? `Bearer ${token}` : '' };
-
-        // Fetch Brand Profile
-        fetch(`${apiUrl}/brand/profile`, { headers })
-          .then((res) => {
-            if (res.status === 401) {
-              handleLogout();
-              return null;
-            }
-            return res.ok ? res.json() : null;
-          })
-          .then((data) => {
-            if (data) {
-              setBrandProfile(data);
-              try {
-                localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(data));
-                if (data.currency) {
-                  localStorage.setItem('zerify_preferred_currency', data.currency);
-                  window.dispatchEvent(new Event('zerify_currency_change'));
-                }
-                window.dispatchEvent(new Event('zerify_brand_profile_update'));
-              } catch (err) {}
-            }
-          })
-          .catch(() => {});
-
-        // Fetch Influencer Profile
-        fetch(`${apiUrl}/influencer/profile`, { headers })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data) {
-              setInfluencerProfile(data);
-              try {
-                localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(data));
-                window.dispatchEvent(new Event('zerify_influencer_profile_update'));
-              } catch (err) {}
-            }
-          })
-          .catch(() => {});
-      } catch (e) {}
-    };
-
-    fetchProfiles();
-    window.addEventListener('zerify_brand_profile_update', handleProfileUpdate);
-    window.addEventListener('zerify_influencer_profile_update', handleProfileUpdate);
+  useEffect(() => {
+    const refresh = () => { void refetchSummary(); };
+    const event = `zerify_${profileRole}_profile_update`;
+    window.addEventListener(event, refresh);
+    window.addEventListener('zerify_session_expired', handleLogout);
     return () => {
-      window.removeEventListener('zerify_brand_profile_update', handleProfileUpdate);
-      window.removeEventListener('zerify_influencer_profile_update', handleProfileUpdate);
+      window.removeEventListener(event, refresh);
+      window.removeEventListener('zerify_session_expired', handleLogout);
     };
-  }, [handleLogout]);
+  }, [profileRole, refetchSummary, handleLogout]);
 
   const userRole: 'BRAND' | 'INFLUENCER' = user?.role === 'BRAND' ? 'BRAND' : 'INFLUENCER';
-  const userName = user?.name || user?.email?.split('@')[0] || 'User';
-  const userHandle = user?.handle || `@${userName.toLowerCase().replace(/\s+/g, '')}`;
-  const companyName = user?.companyName || user?.name || 'Enterprise Partner';
+  const userName = (userRole === 'BRAND' ? brandProfile?.displayName : influencerProfile?.displayName) || user?.name || user?.email?.split('@')[0] || 'User';
+  const userHandle = influencerProfile?.handle || user?.handle || `@${userName.toLowerCase().replace(/\s+/g, '')}`;
+  const companyName = brandProfile?.companyName || user?.companyName || user?.name || 'Enterprise Partner';
 
   const effectiveAvatarUrl =
     user?.role === 'BRAND'

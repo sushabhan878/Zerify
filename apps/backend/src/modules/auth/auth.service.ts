@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { randomInt } from 'crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { AuthRepository } from './auth.repository';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -25,6 +25,7 @@ import { isProfessionalEmail } from '../../common/utils/email-domain.util';
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly googleClient: OAuth2Client;
+  private readonly otpAttempts = new Map<string, { count: number; lockedUntil: number }>();
 
   constructor(
     private readonly authRepository: AuthRepository,
@@ -81,6 +82,9 @@ export class AuthService {
     const mailResult = await this.mailService.sendVerificationOtp(cleanEmail, code, dto.role);
 
     const isProduction = process.env.NODE_ENV === 'production';
+    const exposeDevOtp = !isProduction && process.env.EXPOSE_DEV_OTP === 'true';
+
+    this.otpAttempts.delete(cleanEmail);
 
     if (!mailResult.success) {
       this.logger.error(`Failed to deliver OTP to ${cleanEmail}: ${mailResult.error}`);
@@ -101,8 +105,10 @@ export class AuthService {
       success: true,
       message: mailResult.success
         ? `A 6-digit verification code has been sent to ${cleanEmail}. Valid for 10 minutes.`
-        : `[DEV MODE] Verification code: ${code} (Email delivery failed: ${mailResult.error})`,
-      devCode: isProduction ? undefined : code,
+        : exposeDevOtp
+          ? `[DEV MODE] Verification code: ${code} (Email delivery failed: ${mailResult.error})`
+          : `Verification code generated for ${cleanEmail}. Configure email transport to deliver it.`,
+      devCode: exposeDevOtp ? code : undefined,
     };
   }
 
@@ -113,19 +119,44 @@ export class AuthService {
     const cleanEmail = dto.email.trim().toLowerCase();
     const cleanCode = dto.code.trim();
 
+    const attemptState = this.otpAttempts.get(cleanEmail);
+    if (attemptState && attemptState.lockedUntil > Date.now()) {
+      throw new BadRequestException('Too many failed verification attempts. Please request a new code.');
+    }
+
     const record = await this.authRepository.findEmailVerification(cleanEmail);
     if (!record) {
       throw new BadRequestException('No verification request found for this email. Please request a new code.');
     }
 
     if (new Date() > new Date(record.expiresAt)) {
+      this.otpAttempts.delete(cleanEmail);
       throw new BadRequestException('The verification code has expired. Please request a new code.');
     }
 
-    if (record.code !== cleanCode) {
+    const expectedBuf = Buffer.from(String(record.code || ''), 'utf8');
+    const actualBuf = Buffer.from(cleanCode, 'utf8');
+    const matches =
+      expectedBuf.length === actualBuf.length && timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!matches) {
+      if (this.otpAttempts.size > 5000) {
+        this.otpAttempts.clear();
+      }
+      const nextCount = (attemptState?.count ?? 0) + 1;
+      if (nextCount >= 5) {
+        this.otpAttempts.set(cleanEmail, {
+          count: nextCount,
+          lockedUntil: Date.now() + 10 * 60 * 1000,
+        });
+        await this.authRepository.deleteEmailVerification(cleanEmail);
+        throw new BadRequestException('Too many failed verification attempts. Please request a new code.');
+      }
+      this.otpAttempts.set(cleanEmail, { count: nextCount, lockedUntil: 0 });
       throw new BadRequestException('Invalid verification code. Please check and try again.');
     }
 
+    this.otpAttempts.delete(cleanEmail);
     // Mark as verified
     await this.authRepository.markEmailVerified(cleanEmail);
 
@@ -167,7 +198,15 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
-    const user = await this.authRepository.createBrandUser({ ...dto, email: cleanEmail }, hashedPassword);
+    let user: any;
+    try {
+      user = await this.authRepository.createBrandUser({ ...dto, email: cleanEmail }, hashedPassword);
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        throw new ConflictException('An account with this email address already exists.');
+      }
+      throw error;
+    }
 
     if (!user) {
       throw new BadRequestException('Could not create brand account.');
@@ -203,7 +242,15 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
-    const user = await this.authRepository.createInfluencerUser({ ...dto, email: cleanEmail }, hashedPassword);
+    let user: any;
+    try {
+      user = await this.authRepository.createInfluencerUser({ ...dto, email: cleanEmail }, hashedPassword);
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        throw new ConflictException('An account with this email address already exists.');
+      }
+      throw error;
+    }
 
     if (!user) {
       throw new BadRequestException('Could not create influencer account.');
@@ -279,7 +326,7 @@ export class AuthService {
         profile = ticket.getPayload();
       } else if (dto.accessToken) {
         const info = await this.googleClient.getTokenInfo(dto.accessToken);
-        if (info.aud !== clientId || info.expiry_date <= Date.now()) {
+        if (info.aud !== clientId || !info.expiry_date || Number(info.expiry_date) <= Date.now()) {
           throw new Error('Invalid Google token audience or expiration');
         }
         const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -364,6 +411,74 @@ export class AuthService {
       accessToken: this.jwtService.sign(payload),
       user: this.sanitizeUser(user),
     };
+  }
+
+  private getOAuthStateSecret(): string {
+    const secret =
+      this.configService?.get<string>('JWT_SECRET') ||
+      this.configService?.get<string>('GOOGLE_CLIENT_SECRET') ||
+      process.env.JWT_SECRET;
+    if (!secret) {
+      throw new BadRequestException('OAuth state signing secret is not configured');
+    }
+    return secret;
+  }
+
+  /**
+   * Signs Google OAuth state with HMAC-SHA256 and short expiration to prevent CSRF/role forgery.
+   */
+  createGoogleOAuthState(payload: { role?: UserRole; action?: 'login' | 'register' }): string {
+    const role =
+      payload.role === UserRole.BRAND || payload.role === UserRole.INFLUENCER
+        ? payload.role
+        : undefined;
+    const action = payload.action === 'register' ? 'register' : 'login';
+    const body = Buffer.from(
+      JSON.stringify({ role, action, iat: Date.now() }),
+      'utf8',
+    ).toString('base64url');
+    const sig = createHmac('sha256', this.getOAuthStateSecret())
+      .update(body)
+      .digest('base64url');
+    return `${body}.${sig}`;
+  }
+
+  /**
+   * Verifies HMAC-signed Google OAuth state and rejects tampered/expired payloads.
+   */
+  verifyGoogleOAuthState(state?: string): { role?: UserRole; action: 'login' | 'register' } {
+    if (!state || typeof state !== 'string' || !state.includes('.')) {
+      throw new BadRequestException('Invalid or missing OAuth state');
+    }
+    const [body, sig] = state.split('.');
+    if (!body || !sig) {
+      throw new BadRequestException('Invalid OAuth state format');
+    }
+    const expectedSig = createHmac('sha256', this.getOAuthStateSecret())
+      .update(body)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new BadRequestException('Invalid OAuth state signature');
+    }
+
+    let parsed: { role?: string; action?: string; iat?: number };
+    try {
+      parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    } catch {
+      throw new BadRequestException('Corrupt OAuth state payload');
+    }
+
+    if (!parsed.iat || Date.now() - Number(parsed.iat) > 10 * 60 * 1000) {
+      throw new BadRequestException('OAuth state has expired');
+    }
+    const role =
+      parsed.role === UserRole.BRAND || parsed.role === UserRole.INFLUENCER
+        ? (parsed.role as UserRole)
+        : undefined;
+    const action: 'login' | 'register' = parsed.action === 'register' ? 'register' : 'login';
+    return { role, action };
   }
 
   /**

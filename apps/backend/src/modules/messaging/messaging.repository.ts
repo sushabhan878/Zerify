@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   AttachmentStatus,
   ConversationType,
@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './dto/list-messages-query.dto';
+import { MESSAGING_ERRORS } from './events/messaging-events';
 
 /** Prisma client or an active interactive-transaction client. */
 export type PrismaLike = Prisma.TransactionClient | PrismaService;
@@ -31,7 +32,7 @@ export interface CreateMessageResult {
 }
 
 const MESSAGE_INCLUDE = {
-  sender: { select: { id: true, name: true, email: true, role: true } },
+  sender: { select: { id: true, name: true, role: true } },
   attachments: {
     select: {
       id: true,
@@ -69,7 +70,7 @@ export class MessagingRepository {
       where: { id: conversationId },
       include: {
         participants: {
-          include: { user: { select: { id: true, name: true, email: true, role: true } } },
+          include: { user: { select: { id: true, name: true, role: true } } },
         },
       },
     });
@@ -117,7 +118,7 @@ export class MessagingRepository {
       where,
       include: {
         participants: {
-          include: { user: { select: { id: true, name: true, email: true, role: true } } },
+          include: { user: { select: { id: true, name: true, role: true } } },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -129,7 +130,7 @@ export class MessagingRepository {
       where: { applicationId },
       include: {
         participants: {
-          include: { user: { select: { id: true, name: true, email: true, role: true } } },
+          include: { user: { select: { id: true, name: true, role: true } } },
         },
       },
     });
@@ -157,7 +158,7 @@ export class MessagingRepository {
       },
       include: {
         participants: {
-          include: { user: { select: { id: true, name: true, email: true, role: true } } },
+          include: { user: { select: { id: true, name: true, role: true } } },
         },
       },
     });
@@ -171,32 +172,34 @@ export class MessagingRepository {
     const cursorDate = options.cursor ? new Date(options.cursor) : null;
     const search = options.search?.trim();
 
-    const conversations = await this.prisma.conversation.findMany({
-      where: {
-        participants: { some: { userId, archived: false } },
-        ...(cursorDate && !Number.isNaN(cursorDate.getTime())
-          ? { lastMessageAt: { lt: cursorDate } }
-          : {}),
-        ...(search
-          ? {
-              participants: {
-                some: {
-                  userId: { not: userId },
-                  user: {
-                    OR: [
-                      { name: { contains: search, mode: 'insensitive' } },
-                      { email: { contains: search, mode: 'insensitive' } },
-                      {
-                        brandProfile: { companyName: { contains: search, mode: 'insensitive' } },
-                      },
-                      { influencer: { handle: { contains: search, mode: 'insensitive' } } },
-                    ],
-                  },
+    const andConditions: Prisma.ConversationWhereInput[] = [
+      { participants: { some: { userId, archived: false } } },
+    ];
+    if (cursorDate && !Number.isNaN(cursorDate.getTime())) {
+      andConditions.push({ lastMessageAt: { lt: cursorDate } });
+    }
+    if (search) {
+      andConditions.push({
+        participants: {
+          some: {
+            userId: { not: userId },
+            user: {
+              OR: [
+                { name: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+                {
+                  brandProfile: { companyName: { contains: search, mode: 'insensitive' } },
                 },
-              },
-            }
-          : {}),
-      },
+                { influencer: { handle: { contains: search, mode: 'insensitive' } } },
+              ],
+            },
+          },
+        },
+      });
+    }
+
+    const conversations = await this.prisma.conversation.findMany({
+      where: { AND: andConditions },
       include: {
         participants: {
           include: {
@@ -204,7 +207,6 @@ export class MessagingRepository {
               select: {
                 id: true,
                 name: true,
-                email: true,
                 role: true,
                 brandProfile: { select: { companyName: true, logoUrl: true } },
                 influencer: { select: { handle: true, avatarUrl: true } },
@@ -269,10 +271,13 @@ export class MessagingRepository {
         });
 
         if (input.attachmentId) {
-          await tx.messageAttachment.update({
-            where: { id: input.attachmentId },
+          const attached = await tx.messageAttachment.updateMany({
+            where: { id: input.attachmentId, messageId: null },
             data: { messageId: created.id },
           });
+          if (attached.count !== 1) {
+            throw new BadRequestException(MESSAGING_ERRORS.ATTACHMENT_NOT_AVAILABLE);
+          }
         }
 
         await tx.conversation.update({
@@ -458,10 +463,16 @@ export class MessagingRepository {
     return client.outboxEvent.create({ data: { eventType, aggregateId, payload } });
   }
 
-  /** Claims a batch of pending events, flipping them to PROCESSING. */
+  /** Claims a batch of pending events (plus stale crashed PROCESSING leases), flipping them to PROCESSING. */
   async claimPendingOutboxEvents(limit = 20) {
+    const staleThreshold = new Date(Date.now() - 2 * 60 * 1000);
     const candidates = await this.prisma.outboxEvent.findMany({
-      where: { status: OutboxStatus.PENDING },
+      where: {
+        OR: [
+          { status: OutboxStatus.PENDING },
+          { status: OutboxStatus.PROCESSING, createdAt: { lt: staleThreshold } },
+        ],
+      },
       orderBy: { createdAt: 'asc' },
       take: limit,
       select: { id: true },
@@ -472,7 +483,13 @@ export class MessagingRepository {
     const ids = candidates.map((c) => c.id);
     // Conditional update keeps the claim safe if a second poller races us.
     const claimed = await this.prisma.outboxEvent.updateMany({
-      where: { id: { in: ids }, status: OutboxStatus.PENDING },
+      where: {
+        id: { in: ids },
+        OR: [
+          { status: OutboxStatus.PENDING },
+          { status: OutboxStatus.PROCESSING, createdAt: { lt: staleThreshold } },
+        ],
+      },
       data: { status: OutboxStatus.PROCESSING, attempts: { increment: 1 } },
     });
 

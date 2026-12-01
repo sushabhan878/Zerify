@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useCallback } from 'react';
 import { CreditCard, PlusCircle, Loader2 } from 'lucide-react';
 import LinkedPaymentAccountCard from './subcomponents/LinkedPaymentAccountCard';
@@ -38,37 +39,17 @@ export default function PaymentSettingsTab({
         if (bData && (bData.accountLast4 || bData.accountHolderName || bData.bankName || bData.upiId)) {
           setBeneficiary(bData);
         }
-      } else {
-        const cached = localStorage.getItem('zerify_beneficiary_details');
-        if (cached) {
-          try {
-            setBeneficiary(JSON.parse(cached));
-          } catch (e) { }
-        }
       }
 
       // 2. Check profile payment details
       if (initialData?.paymentDetails) {
         setPaymentDetails(initialData.paymentDetails);
       } else {
-        const cachedProfile = localStorage.getItem('zerify_influencer_profile_cache');
-        if (cachedProfile) {
-          try {
-            const parsed = JSON.parse(cachedProfile);
-            if (parsed?.paymentDetails) {
-              setPaymentDetails(parsed.paymentDetails);
-            }
-          } catch (e) { }
-        }
+        const res = await fetch(`${apiUrl}/influencer/profile`, { headers: { Authorization: token ? `Bearer ${token}` : '' } });
+        if (res.ok) setPaymentDetails((await res.json()).paymentDetails ?? null);
       }
     } catch (e) {
       console.warn('Could not fetch payout credentials:', e);
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_beneficiary_details') : null;
-      if (cached) {
-        try {
-          setBeneficiary(JSON.parse(cached));
-        } catch (err) { }
-      }
     } finally {
       setLoading(false);
     }

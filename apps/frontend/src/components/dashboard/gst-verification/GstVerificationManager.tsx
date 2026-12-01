@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useCallback } from 'react';
 import { FileText, Plus, AlertCircle, Loader2, Sparkles, MapPin, CheckCircle2 } from 'lucide-react';
 import { BillingProfile, GstRegistration } from './types';

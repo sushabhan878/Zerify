@@ -1,5 +1,8 @@
 'use client';
 
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
+
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -94,7 +97,7 @@ export default function CampaignPitchModal({
     try {
       // Find connected social account
       let socialAccountId = '';
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_social_accounts_cache') : null;
+      const cached = typeof window !== 'undefined' ? readProfileCache('social') : null;
       if (cached) {
         try {
           const accounts = JSON.parse(cached);
@@ -122,7 +125,7 @@ export default function CampaignPitchModal({
               socialAccountId = matched ? matched.id : data.data[0].id;
               if (typeof window !== 'undefined') {
                 try {
-                  localStorage.setItem('zerify_social_accounts_cache', JSON.stringify(data.data));
+                  writeProfileCache('social', JSON.stringify(data.data));
                 } catch (_) { }
               }
             }

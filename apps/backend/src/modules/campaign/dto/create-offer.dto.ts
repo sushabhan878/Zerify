@@ -1,8 +1,11 @@
-import { IsNumber, IsString, IsOptional, IsEnum, IsDateString, IsBoolean } from 'class-validator';
+import { IsNumber, IsString, IsOptional, IsEnum, IsDateString, IsBoolean, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { PaymentModel } from '@prisma/client';
 
 export class CreateOfferDto {
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   compensationAmount: number;
 
   @IsOptional()

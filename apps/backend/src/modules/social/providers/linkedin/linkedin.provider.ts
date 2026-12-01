@@ -103,35 +103,11 @@ export class LinkedinProvider implements ISocialProvider {
     const clientId = this.getClientId();
     const clientSecret = this.getClientSecret();
 
-    // Mock fallback for unit tests or local development without live credentials
-    if (!clientId || !clientSecret || code.startsWith('mock_')) {
-      this.logger.log('Using mock LinkedIn profile data for test/development verification');
-      const mockSub = `li_member_${code.replace(/[^a-zA-Z0-9]/g, '').substring(0, 12) || '123456'}`;
-      return [
-        {
-          platform: SocialPlatform.LINKEDIN,
-          platformUserId: mockSub,
-          username: 'Zerify Creator',
-          displayName: 'Zerify Verified Creator',
-          profileUrl: `https://www.linkedin.com/in/${mockSub}`,
-          avatar:
-            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
-          followerCount: 0,
-          accessToken: `mock_li_access_${Date.now()}`,
-          expiresAt: new Date(Date.now() + 60 * 86400 * 1000),
-          rawData: {
-            linkedinId: mockSub,
-            localizedFirstName: 'Zerify',
-            localizedLastName: 'Creator',
-            displayName: 'Zerify Verified Creator',
-            profilePictureUrl:
-              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
-            email: 'creator@zerify.in',
-            emailVerified: true,
-            locale: 'en_US',
-          },
-        },
-      ];
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('LinkedIn OAuth credentials are not configured');
+    }
+    if (!code || code.startsWith('mock_')) {
+      throw new BadRequestException('Invalid or simulated LinkedIn authorization code');
     }
 
     // 1. Exchange authorization code for tokens
@@ -313,48 +289,50 @@ export class LinkedinProvider implements ISocialProvider {
       throw new BadRequestException('Failed to decode LinkedIn ID token base64 content');
     }
 
-    // Validate Issuer
+    // Validate Issuer (fail-closed)
     const expectedIssuers = ['https://www.linkedin.com', 'https://www.linkedin.com/oauth'];
-    if (!expectedIssuers.includes(payload.iss)) {
-      this.logger.warn(`LinkedIn ID token issuer mismatch: expected one of ${expectedIssuers.join(', ')}, got ${payload.iss}`);
+    if (!payload.iss || !expectedIssuers.includes(payload.iss)) {
+      throw new BadRequestException('LinkedIn ID token issuer is invalid');
     }
 
-    // Validate Audience
+    // Validate Audience (fail-closed)
     if (payload.aud !== expectedClientId) {
-      this.logger.warn(`LinkedIn ID token audience mismatch: expected ${expectedClientId}, got ${payload.aud}`);
+      throw new BadRequestException('LinkedIn ID token audience does not match client ID');
     }
 
     // Validate Expiration
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now - 60) {
+    if (!payload.exp || payload.exp < now - 60) {
       throw new BadRequestException('LinkedIn ID token has expired');
     }
 
-    // Validate Cryptographic Signature via JWKS
-    if (header.kid) {
-      try {
-        const jwksKey = await this.getJwksKey(header.kid);
-        if (jwksKey) {
-          const publicKey = crypto.createPublicKey({
-            key: jwksKey as any,
-            format: 'jwk',
-          });
+    // Validate Cryptographic Signature via JWKS (fail-closed)
+    if (!header.kid) {
+      throw new BadRequestException('LinkedIn ID token missing key ID (kid)');
+    }
+    const jwksKey = await this.getJwksKey(header.kid);
+    if (!jwksKey) {
+      throw new BadRequestException('Unable to retrieve LinkedIn JWKS signing key');
+    }
+    try {
+      const publicKey = crypto.createPublicKey({
+        key: jwksKey as any,
+        format: 'jwk',
+      });
 
-          const verifier = crypto.createVerify('RSA-SHA256');
-          verifier.update(`${parts[0]}.${parts[1]}`);
-          const signature = Buffer.from(parts[2], 'base64url');
-          const isSigValid = verifier.verify(publicKey, signature);
+      const verifier = crypto.createVerify('RSA-SHA256');
+      verifier.update(`${parts[0]}.${parts[1]}`);
+      const signature = Buffer.from(parts[2], 'base64url');
+      const isSigValid = verifier.verify(publicKey, signature);
 
-          if (!isSigValid) {
-            this.logger.error('LinkedIn ID token cryptographic signature verification failed');
-            throw new BadRequestException('LinkedIn ID token signature is invalid');
-          }
-          this.logger.log('LinkedIn ID token cryptographic signature successfully verified against JWKS');
-        }
-      } catch (cryptoErr: any) {
-        if (cryptoErr instanceof BadRequestException) throw cryptoErr;
-        this.logger.warn('Could not complete JWKS signature check (proceeding with payload validation):', cryptoErr?.message);
+      if (!isSigValid) {
+        this.logger.error('LinkedIn ID token cryptographic signature verification failed');
+        throw new BadRequestException('LinkedIn ID token signature is invalid');
       }
+      this.logger.log('LinkedIn ID token cryptographic signature successfully verified against JWKS');
+    } catch (cryptoErr: any) {
+      if (cryptoErr instanceof BadRequestException) throw cryptoErr;
+      throw new BadRequestException('LinkedIn ID token signature verification failed');
     }
 
     return payload;

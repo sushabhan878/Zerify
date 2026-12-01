@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import RegisterProgressHeader from './subcomponents/RegisterProgressHeader';

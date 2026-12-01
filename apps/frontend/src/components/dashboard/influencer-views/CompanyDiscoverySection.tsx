@@ -1,5 +1,8 @@
 'use client';
 
+import { useReadRevision } from '@/hooks/useReadRefresh';
+
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { slugify } from '@/utils/dashboardRoutes';
@@ -613,6 +616,8 @@ export default function CompanyDiscoverySection() {
   const [isAdvancedModalOpen, setIsAdvancedModalOpen] = useState(false);
 
   // Fetch Companies from Backend API with Fallback
+  const directoryRevision = useReadRevision('directory');
+
   useEffect(() => {
     async function loadBrands() {
       setLoading(true);
@@ -681,7 +686,7 @@ export default function CompanyDiscoverySection() {
     }
 
     loadBrands();
-  }, []);
+  }, [directoryRevision]);
 
   const handleQuickFilterChange = (key: keyof QuickFilterState, val: any) => {
     setFilters((prev) => ({ ...prev, [key]: val }));

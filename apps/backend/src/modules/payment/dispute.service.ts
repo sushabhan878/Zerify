@@ -78,11 +78,23 @@ export class DisputeService {
       throw new ConflictException(`An open dispute already exists for this payment (${existing.id})`);
     }
 
+    let resolvedInfluencerProfileId = influencerProfile?.id ?? null;
+    if (!resolvedInfluencerProfileId && payment.campaignId) {
+      const participants = await (this.repository as any).findCampaignParticipantsByCampaign?.(
+        payment.campaignId,
+      );
+      if (Array.isArray(participants) && participants.length > 0) {
+        const active =
+          participants.find((p: any) => p.status !== 'PARTICIPANT_CANCELLED') ?? participants[0];
+        resolvedInfluencerProfileId = active?.influencerProfileId ?? null;
+      }
+    }
+
     const dispute = await this.repository.createDispute({
       paymentId,
       campaignId: payment.campaignId,
-      influencerProfileId: influencerProfile?.id ?? null,
-      brandProfileId: brandProfile?.id ?? null,
+      influencerProfileId: resolvedInfluencerProfileId,
+      brandProfileId: brandProfile?.id ?? payment.brandProfileId ?? null,
       openedBy: dto.openedBy === 'COMPANY' ? 'COMPANY' : 'INFLUENCER',
       openedByUserId: userId,
       reason: dto.reason,
@@ -186,8 +198,15 @@ export class DisputeService {
         outcome.payoutId = await this.releaseToInfluencer(dispute, payment, adminUserId, dto.notes);
       } else if (resolution === DisputeResolution.SPLIT) {
         const half = payment.amountMinor / 2n;
+        const remainder = payment.amountMinor - half;
         outcome.refundId = await this.refundPayment(payment.id, half, adminUserId, dto.notes);
-        outcome.payoutId = await this.releaseToInfluencer(dispute, payment, adminUserId, dto.notes, half);
+        outcome.payoutId = await this.releaseToInfluencer(
+          dispute,
+          payment,
+          adminUserId,
+          dto.notes,
+          remainder,
+        );
       }
     } catch (error) {
       // Money movement failed: reopen the dispute rather than leave it

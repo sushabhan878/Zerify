@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { X, Building2, Smartphone, ShieldCheck, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
@@ -89,10 +90,10 @@ export default function LinkPayoutCredentialsModal({
         Authorization: token ? `Bearer ${token}` : '',
       };
 
-      const accountLast4 = accountNumber.replace(/\s+/g, '').slice(-4);
+      const accountLast4 = accountNumber.replace(/\D/g, '').slice(-4);
 
       // 1. Save detailed credentials to InfluencerProfile
-      await fetch(`${apiUrl}/influencer/payment-details`, {
+      const detailsRes = await fetch(`${apiUrl}/influencer/payment-details`, {
         method: 'PUT',
         headers,
         body: JSON.stringify({
@@ -112,14 +113,17 @@ export default function LinkPayoutCredentialsModal({
         headers,
         body: JSON.stringify({
           provider: 'CASHFREE',
-          accountHolderName: accountHolderName || 'Verified Influencer',
+          accountHolderName: accountHolderName || 'Creator',
           bankName: payoutMethod === 'BANK' ? bankName : 'UPI Account',
-          accountLast4: accountLast4 || '0000',
-          ifscCode: payoutMethod === 'BANK' ? ifscCode.toUpperCase() : 'UTIB0000000',
-          beneficiaryStatus: 'ACTIVE',
-          kycStatus: 'VERIFIED',
+          accountLast4: accountLast4 || undefined,
+          ifscCode: payoutMethod === 'BANK' ? ifscCode.toUpperCase() : undefined,
         }),
       });
+
+      if (!detailsRes.ok) {
+        const detailsErr = await detailsRes.json().catch(() => ({}));
+        throw new Error(detailsErr.message || 'Failed to save payout details');
+      }
 
       if (!beneficiaryRes.ok) {
         const errorData = await beneficiaryRes.json();

@@ -482,9 +482,34 @@ export class SocialRepository {
     });
   }
 
+  async recalculateInfluencerMetrics(userId: string): Promise<void> {
+    if (!userId) return;
+    const connected = await this.prisma.socialAccount.findMany({
+      where: { userId, status: SocialAccountStatus.CONNECTED },
+      select: { followerCount: true, engagementRate: true },
+    });
+    const totalFollowers = connected.reduce((sum, acc) => sum + (acc.followerCount || 0), 0);
+    const rates = connected.map((a) => a.engagementRate).filter((r): r is number => typeof r === 'number' && r > 0);
+    const avgEngagementRate = rates.length > 0 ? parseFloat((rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(2)) : 0;
+
+    await this.prisma.influencerProfile.updateMany({
+      where: { userId },
+      data: {
+        totalFollowers,
+        avgEngagementRate,
+      },
+    });
+  }
+
   async disconnectAccount(idOrPlatform: string, ownerUserId?: string): Promise<void> {
-    // Guard: never mark every account of a platform (across all users) disconnected.
-    // A platform name is only valid when the requesting user owns an account of that platform.
+    const scrubData = {
+      status: SocialAccountStatus.DISCONNECTED,
+      accessToken: '',
+      refreshToken: null,
+      expiresAt: null,
+      tokenStatus: 'REVOKED',
+      updatedAt: new Date(),
+    };
     const isPlatformEnum = Object.values(SocialPlatform).includes(idOrPlatform as SocialPlatform);
 
     if (isPlatformEnum && ownerUserId) {
@@ -493,11 +518,9 @@ export class SocialRepository {
           platform: idOrPlatform as SocialPlatform,
           userId: ownerUserId,
         },
-        data: {
-          status: SocialAccountStatus.DISCONNECTED,
-          updatedAt: new Date(),
-        },
+        data: scrubData,
       });
+      await this.recalculateInfluencerMetrics(ownerUserId);
       return;
     }
 
@@ -512,14 +535,11 @@ export class SocialRepository {
         await this.prisma.socialAccount.updateMany({
           where: {
             id: account.id,
-            // Only the owning user may disconnect their own account
             ...(ownerUserId ? { userId: ownerUserId } : {}),
           },
-          data: {
-            status: SocialAccountStatus.DISCONNECTED,
-            updatedAt: new Date(),
-          },
+          data: scrubData,
         });
+        await this.recalculateInfluencerMetrics(ownerUserId || account.userId);
         return;
       }
     }
@@ -530,14 +550,13 @@ export class SocialRepository {
           { platformUserId: idOrPlatform },
           ...(isUuid ? [{ id: idOrPlatform }] : []),
         ],
-        // Only the owning user may disconnect their own account
         ...(ownerUserId ? { userId: ownerUserId } : {}),
       },
-      data: {
-        status: SocialAccountStatus.DISCONNECTED,
-        updatedAt: new Date(),
-      },
+      data: scrubData,
     });
+    if (ownerUserId) {
+      await this.recalculateInfluencerMetrics(ownerUserId);
+    }
   }
 
   // --- Modular Analytics Storage Methods ---

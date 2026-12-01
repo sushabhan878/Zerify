@@ -32,7 +32,14 @@ describe('HTTP security smoke checks with isolated data', () => {
       .overrideProvider(OutboxService).useValue({})
       .overrideProvider(SocialService).useValue({})
       .overrideProvider(MailService).useValue({})
-      .overrideProvider(BrandService).useValue({ getProfile: profile })
+      .overrideProvider(BrandService).useValue({
+        getProfile: profile,
+        updateCompanyInfo: jest.fn(async (userId, data) => {
+          const updated = { id: 'test-brand', userId, ...data };
+          profile.mockResolvedValue(updated);
+          return updated;
+        }),
+      })
       .overrideProvider(InfluencerService).useValue({ getProfile: jest.fn() })
       .compile();
     app = module.createNestApplication({ logger: false });
@@ -44,7 +51,10 @@ describe('HTTP security smoke checks with isolated data', () => {
   afterAll(async () => { await app?.close(); });
 
   it.each(['/brand/profile', '/influencer/profile', '/me/preferences/currency'])('requires a valid session for %s', async path => {
-    expect((await request(path)).status).toBe(401);
+    const response = await request(path);
+    expect(response.status).toBe(401);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('vary')).toContain('Authorization');
   });
   it('rejects unauthenticated upload signatures and cross-role profile access', async () => {
     expect((await request('/file-upload/signature', undefined, 'POST')).status).toBe(401);
@@ -72,5 +82,22 @@ describe('HTTP security smoke checks with isolated data', () => {
       expect([400, 401]).toContain(response.status);
       expect(await response.json()).not.toHaveProperty('accessToken');
     }
+  });
+
+  it('serves warm summaries, checks authorization on every hit and refreshes after a successful HTTP mutation', async () => {
+    profile.mockClear();
+    profile.mockResolvedValue({ id: 'test-brand', userId: 'brand', companyName: 'Before' });
+    expect((await (await request('/brand/profile/summary', 'brand')).json()).companyName).toBe('Before');
+    expect((await (await request('/brand/profile/summary', 'brand')).json()).companyName).toBe('Before');
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect((await request('/brand/profile/summary')).status).toBe(401);
+    expect((await request('/brand/profile/summary', 'creator')).status).toBe(403);
+    const updated = await fetch(`${base}/brand/company-info`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${token('brand')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ companyName: 'After' }),
+    });
+    expect(updated.status).toBe(200);
+    expect((await (await request('/brand/profile/summary', 'brand')).json()).companyName).toBe('After');
+    expect(profile).toHaveBeenCalledTimes(2);
   });
 });
