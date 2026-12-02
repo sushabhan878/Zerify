@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { DollarSign, Download, Plus, ArrowDownLeft } from 'lucide-react';
 import { useCurrency } from '@/context/CurrencyContext';
@@ -34,7 +36,7 @@ export default function BrandPayoutsSection() {
   // Check cached brand billing details on mount
   useEffect(() => {
     try {
-      const cached = localStorage.getItem('zerify_brand_billing_details') || localStorage.getItem('zerify_brand_profile_cache');
+      const cached = readProfileCache('brand');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed?.taxId || parsed?.escrowSetup?.taxId || parsed?.billingEmail) {
@@ -145,6 +147,7 @@ export default function BrandPayoutsSection() {
 
             return {
               id: p.id ? (p.id.length > 12 ? `ESC-${p.id.slice(0, 8).toUpperCase()}` : p.id) : 'ESC-UNKNOWN',
+              rawId: p.id,
               creator: creatorName,
               campaign: `Campaign Escrow: ${resolvedCampaignTitle}`,
               campaignTitle: resolvedCampaignTitle,
@@ -315,7 +318,11 @@ export default function BrandPayoutsSection() {
         onDisputed={() => {
           if (selectedTxForAction?.id) {
             setTransactions((prev) =>
-              prev.map((t) => (t.id === selectedTxForAction.id ? { ...t, status: 'DISPUTED' as const } : t))
+              prev.map((t) =>
+                t.id === selectedTxForAction.id || t.rawId === selectedTxForAction.id
+                  ? { ...t, status: 'DISPUTED' as const }
+                  : t,
+              ),
             );
           }
         }}

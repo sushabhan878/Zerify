@@ -117,12 +117,48 @@ export function calculateNameMatchScore(nameA: string, nameB: string): number {
   const total = tokensA.size + tokensB.size;
   const diceScore = (2.0 * intersectionCount) / total;
 
-  // Substring bonus if one name is entirely contained in the other
-  if (cleanA.includes(cleanB) || cleanB.includes(cleanA)) {
+  // Substring bonus if both names are meaningful (>= 4 chars) and one contains the other
+  if (Math.min(cleanA.length, cleanB.length) >= 4 && (cleanA.includes(cleanB) || cleanB.includes(cleanA))) {
     return Math.max(diceScore, 0.85);
   }
 
   return Number(diceScore.toFixed(2));
+}
+
+const VALID_GST_STATE_CODES = new Set([
+  '01', '02', '03', '04', '05', '06', '07', '08', '09', '10',
+  '11', '12', '13', '14', '15', '16', '17', '18', '19', '20',
+  '21', '22', '23', '24', '25', '26', '27', '28', '29', '30',
+  '31', '32', '33', '34', '35', '36', '37', '38', '97', '99',
+]);
+
+const GSTIN_CHECKSUM_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function hasValidGstinStateCode(gstin: string): boolean {
+  const normalized = (gstin || '').trim().toUpperCase();
+  if (normalized.length < 2) return false;
+  return VALID_GST_STATE_CODES.has(normalized.slice(0, 2));
+}
+
+export function isValidGstinChecksum(gstin: string): boolean {
+  const normalized = (gstin || '').trim().toUpperCase();
+  if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(normalized)) {
+    return false;
+  }
+  if (!hasValidGstinStateCode(normalized)) {
+    return false;
+  }
+
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const codeVal = GSTIN_CHECKSUM_CHARS.indexOf(normalized[i]);
+    if (codeVal < 0) return false;
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = codeVal * factor;
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  const checkIndex = (36 - (sum % 36)) % 36;
+  return normalized[14] === GSTIN_CHECKSUM_CHARS[checkIndex];
 }
 
 /**

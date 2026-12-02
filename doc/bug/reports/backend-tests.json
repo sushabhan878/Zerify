@@ -1,0 +1,1096 @@
+{
+  "recordedAt": "2026-11-04T13:35:09.236Z",
+  "suites": 27,
+  "passedSuites": 27,
+  "tests": 231,
+  "passedTests": 231,
+  "failedTests": 0,
+  "checks": [
+    {
+      "file": "apps/backend/src/modules/influencer/network.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "network deal counts and actual paid revenue keeps repeated reads idempotent and does not count unpaid fees as revenue",
+          "status": "passed"
+        },
+        {
+          "name": "network deal counts and actual paid revenue keeps completed payouts in their actual currencies",
+          "status": "passed"
+        },
+        {
+          "name": "network deal counts and actual paid revenue does not mark an incomplete brand as verified",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/offer-concurrency.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "pending offer action concurrency rejects a stale decline after acceptance without writing",
+          "status": "passed"
+        },
+        {
+          "name": "pending offer action concurrency rejects a stale cancel after acceptance without writing",
+          "status": "passed"
+        },
+        {
+          "name": "pending offer action concurrency rejects a stale counter after acceptance without writing",
+          "status": "passed"
+        },
+        {
+          "name": "pending offer action concurrency rejects a stale cancel-counter after acceptance without writing",
+          "status": "passed"
+        },
+        {
+          "name": "pending offer action concurrency rejects a stale revision even if the offer remains pending",
+          "status": "passed"
+        },
+        {
+          "name": "pending offer action concurrency updates counter terms and the application in the same transaction",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/api-security.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "HTTP security smoke checks with isolated data requires a valid session for /brand/profile",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data requires a valid session for /influencer/profile",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data requires a valid session for /me/preferences/currency",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data rejects unauthenticated upload signatures and cross-role profile access",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data accepts only our configured signing key and passes the verified user ID",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data guards offer ownership and removes nested credentials from allowed responses",
+          "status": "passed"
+        },
+        {
+          "name": "HTTP security smoke checks with isolated data does not authenticate Google email-only identity or public ADMIN registration",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/auth/guards/profile-auth.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "private profile authentication guards every private method on class BrandController {\n    constructor(brandService) {\n        this.brandService = brandService;\n    }\n    extractUserId(req) {\n        return req.user.id;\n    }\n    async getProfile(req) {\n        const userId = this.extractUserId(req);\n        return this.brandService.getProfile(userId);\n    }\n    async updateCompanyInfo(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.brandService.updateCompanyInfo(userId, dto);\n    }\n    async updateCampaignGoals(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.brandService.updateCampaignGoals(userId, dto);\n    }\n    async addProduct(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.brandService.addProduct(userId, dto);\n    }\n    async deleteProduct(req, id) {\n        const userId = this.extractUserId(req);\n        return this.brandService.deleteProduct(userId, id);\n    }\n    async updateTargetInfluencers(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.brandService.updateTargetInfluencers(userId, dto);\n    }\n    async updateEscrowSetup(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.brandService.updateEscrowSetup(userId, dto);\n    }\n    async completeOnboarding(req) {\n        const userId = this.extractUserId(req);\n        return this.brandService.completeOnboarding(userId);\n    }\n    async getDiscovery() {\n        return this.brandService.getDiscoveryBrands();\n    }\n    async toggleSavedCreator(req, influencerId) {\n        const userId = this.extractUserId(req);\n        return this.brandService.toggleSavedCreator(userId, influencerId);\n    }\n    async getSavedCreators(req) {\n        const userId = this.extractUserId(req);\n        return this.brandService.getSavedCreatorIds(userId);\n    }\n    async getSavedCreatorsDetailed(req) {\n        const userId = this.extractUserId(req);\n        return this.brandService.getSavedCreatorsDetailed(userId);\n    }\n} while keeping discovery public",
+          "status": "passed"
+        },
+        {
+          "name": "private profile authentication guards every private method on class InfluencerController {\n    constructor(influencerService, networkService) {\n        this.influencerService = influencerService;\n        this.networkService = networkService;\n    }\n    extractUserId(req) {\n        return req.user.id;\n    }\n    async getProfile(req) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.getProfile(userId);\n    }\n    async updateProfile(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.updateProfile(userId, dto);\n    }\n    async updateCreatorDetails(req, dto) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.updateProfile(userId, dto);\n    }\n    async updateSocialAccounts(req, body) {\n        const userId = this.extractUserId(req);\n        const accounts = Array.isArray(body) ? body : body.accounts || [];\n        return this.influencerService.updateSocialAccounts(userId, accounts);\n    }\n    async updatePortfolio(req, body) {\n        const userId = this.extractUserId(req);\n        const items = Array.isArray(body) ? body : body.items || [];\n        return this.influencerService.updatePortfolio(userId, items);\n    }\n    async updatePaymentDetails(req, body) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.updatePaymentDetails(userId, body);\n    }\n    async getDiscovery() {\n        return this.influencerService.getDiscoveryInfluencers();\n    }\n    async getMyNetwork(req) {\n        const userId = this.extractUserId(req);\n        return this.networkService.getMyNetwork(userId);\n    }\n    async updateNetworkTag(req, tag) {\n        const userId = this.extractUserId(req);\n        const partnerId = req.params.id;\n        return this.networkService.updateRelationshipTag(userId, partnerId, tag);\n    }\n    async getAnalyticsOverview(req) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.getInfluencerAnalytics(userId);\n    }\n    async recalculateAnalytics(req) {\n        const userId = this.extractUserId(req);\n        return this.influencerService.recalculateAggregatedMetrics(userId);\n    }\n} while keeping discovery public",
+          "status": "passed"
+        },
+        {
+          "name": "private profile authentication rejects cross-role writes and permits the matching profile role",
+          "status": "passed"
+        },
+        {
+          "name": "private profile authentication guards currency preferences and upload signatures",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/auth/auth-security.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "authentication security rejects email-only impersonation before looking up a user",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security does not fall back to request identity when ID token verification fails",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security requires verified email and a subject even for an accepted Google response",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security verifies the ID token against our client and uses only the verified identity",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects a wrong-audience or expired access token",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects a wrong-audience or expired access token",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security supports a verified popup access-token login",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security exchanges an authorization code and verifies the resulting ID token",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security forbids ADMIN through validation and service checks",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security normalizes login email in both validation and repository lookup",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects expired verification in registerBrand",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects expired verification in registerInfluencer",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security fails closed if JWT_SECRET is missing",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects the legacy signing secret zerify-dev-secret-key-super-secure",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security rejects the legacy signing secret zerify-secret-key-super-secure-jwt",
+          "status": "passed"
+        },
+        {
+          "name": "authentication security enforces JWT expiry and disallows verification-only tokens",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/messaging/messaging.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Messaging rejects an empty message with no attachment",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging rejects a message longer than the limit",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging accepts a message exactly at the limit",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging denies send, read, sync, upload and download to a non-participant",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging derives senderId from the authenticated user, ignoring any payload claim",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging does not re-broadcast a deduped repeat send",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging reuses an existing system message for a retried outbox event",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging broadcasts a new message and notifies only the recipient",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging zeroes the unread count on markRead and tells the peer",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging rejects a file larger than 25 MB at signing time",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging rejects a disallowed MIME type",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging blocks a file that under-reported its size at signing time",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging withholds a download URL unless the attachment is AVAILABLE",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging issues a short-lived signed URL for an available attachment",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging 404s an unknown attachment",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging types an image attachment message as IMAGE",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging refuses to attach a file uploaded by someone else",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging renders a template and metadata for every application lifecycle event",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging returns null for an unknown event type rather than inventing copy",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging persists a system message with a null sender and structured metadata",
+          "status": "passed"
+        },
+        {
+          "name": "Messaging never leaks storage keys in the message DTO",
+          "status": "passed"
+        },
+        {
+          "name": "PresenceService tracks a user as online until every socket disconnects",
+          "status": "passed"
+        },
+        {
+          "name": "PresenceService expires typing state instead of leaving it stuck on",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/auth/auth.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "AuthService should be defined",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should reject brand registration if public email domain (@gmail.com) is used",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should reject brand registration if public email domain (@yahoo.com) is used",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should throw ConflictException if brand email is already taken",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should successfully register a BRAND user via registerBrand with verified business email",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should successfully register an INFLUENCER user via registerInfluencer with verified email",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should send OTP verification code via sendVerificationOtp",
+          "status": "passed"
+        },
+        {
+          "name": "AuthService should reject sendVerificationOtp for BRAND with @gmail.com",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/file-upload/file-upload.controller.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "bounded profile upload rejects SVG/HTML masquerading as an image",
+          "status": "passed"
+        },
+        {
+          "name": "bounded profile upload preserves the portfolio PDF upload flow and derives the MIME type from bytes",
+          "status": "passed"
+        },
+        {
+          "name": "bounded profile upload rejects an oversized image before uploading",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/campaign-security.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "campaign resource authorization limits application details to the owner and assigned creator",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization denies unauthorized review before a write",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization denies unauthorized shortlist before a write",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization denies unauthorized reject before a write",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization denies campaign application/offer lists to unrelated users",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization limits offer detail to both intended parties",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization blocks review of a terminal OFFER_ACCEPTED application under the lock",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization blocks review of a terminal WITHDRAWN application under the lock",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization blocks review of a terminal REJECTED application under the lock",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization returns only public information and the requesting creator participation",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization does not start a DRAFT campaign",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization does not start a COMPLETED campaign",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization does not start a CANCELLED campaign",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization does not start a DELETED campaign",
+          "status": "passed"
+        },
+        {
+          "name": "campaign resource authorization advances only active assignments when starting a campaign",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/deliverable-workflow.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "deliverable workflow runs submission → revision → new immutable version → approval → publication → verification → eligibility",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow draft approval returns to creation rather than completing or publishing",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow completes final file-only work without requiring a URL",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow does not complete the assignment if another required deliverable is unfinished",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow supports post-publication submission but requires manual verification after review",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow requires preapproval where configured",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow rejects duplicate campaign URLs",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow rejects stale versions, repeated submissions and old-version approvals",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow requires meaningful revision and rejection feedback",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow enforces creator/brand access including read access",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for CONFIRMED assignments",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for PARTICIPANT_CANCELLED assignments",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for PARTICIPANT_COMPLETED assignments",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for CANCELLED campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for PAUSED campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow blocks mutation for COMPLETED campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow enforces late-submission policy while allowing overdue recovery by default",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable workflow rejects missing or foreign upload IDs",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/campaign-lifecycle.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Campaign editing and soft deletion queues one update per creator, including collaborators, with specific before/after values",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion does not notify when the saved values have not changed",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion retains the campaign and only changes its status and closes applications on deletion",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion does not send duplicate deletion notices when a request is retried",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion rejects edits to deleted campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion rejects a partial date change that conflicts with existing dates",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion does not reduce capacity below existing collaborators",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion propagates notification failures from inside the mutation transaction so it can roll back",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion updates product and creator requirements through their relations without touching accepted participants",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion describes requirement and deliverable changes without database identifiers",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion renders changed values in system messages and preserves structured change metadata",
+          "status": "passed"
+        },
+        {
+          "name": "Campaign editing and soft deletion rejects a user who does not own the campaign",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/vip-access/vip-access.controller.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "VipAccessController should be defined",
+          "status": "passed"
+        },
+        {
+          "name": "VipAccessController should register a brand email on the VIP waitlist",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/application-reapplication.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "withdrawn campaign reapplication reactivates the same row with new terms and clears withdrawal metadata",
+          "status": "passed"
+        },
+        {
+          "name": "withdrawn campaign reapplication rechecks duplicates after acquiring the campaign lock",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/social/social.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "SocialCryptoUtils refuses to encrypt with a public fallback key when configuration is missing",
+          "status": "passed"
+        },
+        {
+          "name": "SocialCryptoUtils should encrypt and decrypt tokens correctly",
+          "status": "passed"
+        },
+        {
+          "name": "SocialCryptoUtils should generate and verify OAuth state tokens",
+          "status": "passed"
+        },
+        {
+          "name": "SocialCryptoUtils should support PKCE code pair generation and state payload preservation",
+          "status": "passed"
+        },
+        {
+          "name": "SocialCryptoUtils should invalidate corrupt state tokens",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService starts only one sync timer and clears it on shutdown",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService does not sync synthetic demo accounts with real providers",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should generate Meta OAuth auth URL with valid signed state",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle OAuth callback error query by returning frontend error redirect",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle invalid state in callback by returning error redirect",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle successful Meta OAuth callback, persist user identity and redirect to page selection",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should generate YouTube OAuth auth URL with valid signed state",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle successful YouTube OAuth callback and persist channel",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle YouTube OAuth callback error by redirecting with error",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should generate LinkedIn OAuth auth URL with valid signed state and OIDC scopes",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle LinkedIn OAuth callback error by redirecting with error",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should handle invalid state in LinkedIn callback by returning error redirect",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should prevent account collision if LinkedIn account is already connected to another user",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should successfully link LinkedIn account, encrypt tokens, and upsert LinkedInProfile",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService should list user social accounts omitting raw tokens",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) OAuth 2.0 PKCE Flow should generate X OAuth auth URL with signed PKCE state and challenge",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) OAuth 2.0 PKCE Flow should handle X callback error / cancellation gracefully",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) OAuth 2.0 PKCE Flow should reject X callback with corrupted state token",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) OAuth 2.0 PKCE Flow should prevent X account collision when account belongs to another user",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) OAuth 2.0 PKCE Flow should successfully connect X account, persist profile and trigger initial sync",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) account deep sync should persist tweets as media content, engagement rate and performance snapshot",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) account deep sync should mark sync REAUTHORIZATION_REQUIRED (not fake SUCCESS) when user info fetch fails with 401",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) account deep sync should mark sync FAILED when tweet fetch errors instead of silently saving nothing",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) account deep sync should handle a genuinely empty timeline without marking the whole sync failed",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService X (Twitter) account deep sync should require reauthorization when token refresh fails for an expired token",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Threads OAuth Flow should generate Threads OAuth authorization URL with valid state token",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Threads OAuth Flow should return error URL if Threads OAuth returns an error",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Threads OAuth Flow should exchange code and successfully save Threads account and profile",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Instagram Token Lifecycle & Spec Compliance should refresh Instagram long-lived token and update lifecycle fields",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Instagram Token Lifecycle & Spec Compliance should flag REAUTHORIZATION_REQUIRED when token refresh encounters code 190 / expired session",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Instagram Token Lifecycle & Spec Compliance should return empty demographics when no genuine API demographics exist without synthetic fabrication",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Facebook Multi-Page & Spec Compliance should reject unauthorized page IDs during selection with ForbiddenException (Section 44)",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Facebook Multi-Page & Spec Compliance should connect multiple authorized Facebook pages as separate SocialAccount records with accountType PAGE",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Facebook Multi-Page & Spec Compliance should calculate safe engagement rate and enforce metric nullability during syncFacebookPage",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService YouTube Integration & Spec Compliance should preserve existing refresh token when Google OAuth callback omits refresh token (Section 6 & 46)",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService YouTube Integration & Spec Compliance should calculate safe engagement rate and set reach/impressions to null during syncYouTubeChannelDetails (Section 18 & 21)",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService YouTube Integration & Spec Compliance should proactively refresh YouTube token and mark REAUTHORIZATION_REQUIRED on invalid grant",
+          "status": "passed"
+        },
+        {
+          "name": "SocialService Engagement Rate Calculation & Persistence should calculate normalized engagement rate from stored media content and update SocialAccount",
+          "status": "passed"
+        },
+        {
+          "name": "MetaProvider Unit Tests should generate Facebook auth URL with user scopes, rerequest and override_default_response_type",
+          "status": "passed"
+        },
+        {
+          "name": "MetaProvider Unit Tests should throw clear exception if META_APP_ID is missing",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/influencer/profile-privacy.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "public directory privacy and creator isolation publishes escrow availability without billing details or account email",
+          "status": "passed"
+        },
+        {
+          "name": "public directory privacy and creator isolation omits phone, birth date and account email from creator discovery",
+          "status": "passed"
+        },
+        {
+          "name": "public directory privacy and creator isolation never resolves another creator when private analytics or network profiles are absent",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/file-upload/file-upload.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "FileUploadService should be defined",
+          "status": "passed"
+        },
+        {
+          "name": "FileUploadService should return base64 fallback URL when Cloudinary keys are unconfigured",
+          "status": "passed"
+        },
+        {
+          "name": "FileUploadService should generate upload signature",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/brand/brand-overview.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Brand overview returns an empty overview when the brand has no campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "Brand overview uses recorded payouts in major units and returns zero when finance is missing",
+          "status": "passed"
+        },
+        {
+          "name": "Brand overview restricts the database query to the authenticated owner and excludes direct invites from applications",
+          "status": "passed"
+        },
+        {
+          "name": "Brand overview rejects a non-brand caller before querying data",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/influencer/influencer.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "InfluencerService should be defined",
+          "status": "passed"
+        },
+        {
+          "name": "InfluencerService should return influencer profile by userId",
+          "status": "passed"
+        },
+        {
+          "name": "InfluencerService must not expose the first profile when the requested user is not found",
+          "status": "passed"
+        },
+        {
+          "name": "InfluencerService should update influencer basic profile information and purge cache",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/payment/cashfree.provider.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "CashfreePaymentProvider.verifyWebhook (TRD §43) accepts a correctly signed payload and parses the event",
+          "status": "passed"
+        },
+        {
+          "name": "CashfreePaymentProvider.verifyWebhook (TRD §43) rejects a tampered body under a valid signature",
+          "status": "passed"
+        },
+        {
+          "name": "CashfreePaymentProvider.verifyWebhook (TRD §43) rejects a missing or wrong-length signature",
+          "status": "passed"
+        },
+        {
+          "name": "CashfreePaymentProvider.verifyWebhook (TRD §43) rejects when no secret is configured",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/review/review-security.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "campaign review ownership denies a brand reviewing a campaign owned by another brand",
+          "status": "passed"
+        },
+        {
+          "name": "campaign review ownership denies a creator assigning the review to a different brand",
+          "status": "passed"
+        },
+        {
+          "name": "campaign review ownership rejects missing or duplicated ratings",
+          "status": "passed"
+        },
+        {
+          "name": "campaign review ownership rejects missing or duplicated ratings",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/offer-acceptance.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "offer acceptance transaction does not regress an active campaign and closes applications at the target",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction rejects capacity overflow before accepting the offer",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction does not accept compensation read before a newer counter offer",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction rechecks the DECLINED offer after locking",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction rechecks the CANCELLED offer after locking",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction rechecks the ACCEPTED offer after locking",
+          "status": "passed"
+        },
+        {
+          "name": "offer acceptance transaction rejects an offer that expired before the transaction acquired its lock",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/payment/fee-engine.service.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "FeeEngine (TRD §47-48) computes the v1-INR split with integer arithmetic only",
+          "status": "passed"
+        },
+        {
+          "name": "FeeEngine (TRD §47-48) preserves the invariant that parts sum back to the base",
+          "status": "passed"
+        },
+        {
+          "name": "FeeEngine (TRD §47-48) rejects non-positive bases and unknown plans",
+          "status": "passed"
+        },
+        {
+          "name": "FeeEngine (TRD §47-48) rejects currencies the plan is not denominated in",
+          "status": "passed"
+        },
+        {
+          "name": "FeeEngine (TRD §47-48) recomputes identically from a stored snapshot (fee versioning)",
+          "status": "passed"
+        },
+        {
+          "name": "money.util (TRD §30) converts decimal amounts to minor units and back",
+          "status": "passed"
+        },
+        {
+          "name": "money.util (TRD §30) rounds to the nearest minor unit deterministically",
+          "status": "passed"
+        },
+        {
+          "name": "money.util (TRD §30) rejects invalid input",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/campaign/deliverable-rules.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "deliverable rules never counts pre-publication approval or unverified publication as complete",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules keeps conservative defaults for legacy campaigns",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules normalizes tracking links for duplicate detection without claiming verification",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: javascript:alert(1)",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: https://instagram.com.evil.test/reel/a",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: https://instagram.com/profile",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: https://a:pass@instagram.com/reel/a",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: http://instagram.com/reel/a",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: https://instagram.com:444/reel/a",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects unsafe or non-post URLs: https://localhost/reel/a",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules rejects platform mismatch and infers platform from asset type",
+          "status": "passed"
+        },
+        {
+          "name": "deliverable rules checks content signatures rather than trusting a filename or MIME header",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/common/interceptors/sensitive-fields.interceptor.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "response credential boundary removes nested stored credentials while preserving issued login JWTs",
+          "status": "passed"
+        },
+        {
+          "name": "response credential boundary preserves values requiring normal JSON serialization",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/auth/auth-rate-limits.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "authentication attempt throttling limits repeated OTP guesses and sends a retry header",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/payment/payment-state-machine.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Payment state machine (TRD §31) never allows a settled payment to regress",
+          "status": "passed"
+        },
+        {
+          "name": "Payment state machine (TRD §31) only reaches SUCCESSFUL from PENDING or PROCESSING",
+          "status": "passed"
+        },
+        {
+          "name": "Payment state machine (TRD §31) refund paths only exist from successful states",
+          "status": "passed"
+        },
+        {
+          "name": "Payout state machine (TRD §31) terminal payouts never transition",
+          "status": "passed"
+        },
+        {
+          "name": "Payout state machine (TRD §31) only FAILED payouts can be retried",
+          "status": "passed"
+        },
+        {
+          "name": "Refund cumulative cap (TRD §14) partial refunds never exceed the original payment",
+          "status": "passed"
+        },
+        {
+          "name": "Refund status mapping maps provider refund states to domain states",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "apps/backend/src/modules/billing/utils/gst-validator.util.spec.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "GST Validation Utilities normalizeGstin normalizes lowercase and hyphenated GSTIN to uppercase trimmed",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities normalizeGstin handles empty input gracefully",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities isValidGstinFormat validates a correct 15-character Indian GSTIN",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities isValidGstinFormat rejects invalid or malformed GSTIN formats",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities getStateFromGstin resolves state code and name",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities cleanBusinessName and Name Matching removes common legal suffixes and punctuation",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities cleanBusinessName and Name Matching evaluates matching business names successfully",
+          "status": "passed"
+        },
+        {
+          "name": "GST Validation Utilities cleanBusinessName and Name Matching flags distinct business names as mismatch",
+          "status": "passed"
+        }
+      ]
+    }
+  ]
+}

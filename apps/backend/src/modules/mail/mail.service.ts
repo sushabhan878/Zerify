@@ -41,13 +41,17 @@ export class MailService {
     }
   }
 
+  private get isProductionEnv(): boolean {
+    return this.configService.get<string>('NODE_ENV', process.env.NODE_ENV) === 'production';
+  }
+
   private async getActiveTransporter(): Promise<nodemailer.Transporter | null> {
     if (this.transporter) {
       return this.transporter;
     }
 
     // Do NOT generate fake Ethereal accounts in production
-    if (process.env.NODE_ENV === 'production') {
+    if (this.isProductionEnv) {
       return null;
     }
 
@@ -162,8 +166,12 @@ export class MailService {
 </html>
 `;
 
-    // High visibility console logging for dev / test verification
-    this.logger.log(`\n======================================================\n📧 [ZERIFY EMAIL VERIFICATION OTP]\nTo: ${to}\nRole: ${role || 'UNKNOWN'}\nVerification Code: ${code}\nValid for: 10 minutes\n======================================================\n`);
+    const isExplicitDevOtpLog =
+      this.configService.get<string>('NODE_ENV') === 'development' &&
+      this.configService.get<string>('LOG_DEV_OTP') === 'true';
+    if (isExplicitDevOtpLog) {
+      this.logger.log(`[DEV OTP] Verification OTP queued for ${to} (role: ${role || 'UNKNOWN'}): ${code}`);
+    }
 
     // 1. Try Resend REST API if API key is provided (No react-dom/server dependency required)
     const resendApiKey = this.configService.get<string>('RESEND_API_KEY');
@@ -178,6 +186,7 @@ export class MailService {
             Authorization: `Bearer ${resendApiKey.trim()}`,
             'Content-Type': 'application/json',
           },
+          signal: AbortSignal.timeout(10000),
           body: JSON.stringify({
             from: fromAddress,
             to: [to],
@@ -227,7 +236,7 @@ export class MailService {
     }
 
     // 3. In non-production only, fall back to Ethereal mock preview
-    if (process.env.NODE_ENV !== 'production') {
+    if (!this.isProductionEnv) {
       try {
         const etherealTransporter = await this.getActiveTransporter();
         if (etherealTransporter) {

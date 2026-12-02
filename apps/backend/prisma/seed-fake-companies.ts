@@ -1357,10 +1357,19 @@ async function seedFakeCompanies() {
     });
 
     // Upsert Brand Profile
+    const derivedCurrency = profileData.campaignBudget?.includes('₹')
+      ? 'INR'
+      : profileData.campaignBudget?.includes('£')
+      ? 'GBP'
+      : profileData.campaignBudget?.includes('€')
+      ? 'EUR'
+      : 'USD';
+
     const profile = await prisma.brandProfile.upsert({
       where: { userId: user.id },
       update: {
         companyName: profileData.companyName || null,
+        currency: derivedCurrency,
         logoUrl: profileData.logoUrl || null,
         website: profileData.website || null,
         industry: profileData.industry || null,
@@ -1386,6 +1395,7 @@ async function seedFakeCompanies() {
       create: {
         userId: user.id,
         companyName: profileData.companyName || null,
+        currency: derivedCurrency,
         logoUrl: profileData.logoUrl || null,
         website: profileData.website || null,
         industry: profileData.industry || null,

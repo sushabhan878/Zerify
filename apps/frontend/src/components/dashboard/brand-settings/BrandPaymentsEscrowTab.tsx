@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Lock, Loader2, Mail, FileText } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
@@ -16,7 +18,7 @@ export default function BrandPaymentsEscrowTab({ initialData, onSaveSuccess }: B
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_brand_profile_cache');
+        const stored = readProfileCache('brand');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -77,7 +79,7 @@ export default function BrandPaymentsEscrowTab({ initialData, onSaveSuccess }: B
 
       const updatedProfile = await res.json();
       try {
-        localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(updatedProfile));
+        writeProfileCache('brand', JSON.stringify(updatedProfile));
         window.dispatchEvent(new Event('zerify_brand_profile_update'));
       } catch (e) {}
 

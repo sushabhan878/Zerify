@@ -5,12 +5,39 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
+import { isAllowedCorsOrigin } from '../../common/cors.config';
+
+const SENSITIVE_FIELDS = new Set([
+  'accessToken',
+  'refreshToken',
+  'webhookSecret',
+  'rawData',
+]);
+
+function sanitizeMetricsPayload(data: any) {
+  if (!data || typeof data !== 'object') return data;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (!SENSITIVE_FIELDS.has(k)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      if (isAllowedCorsOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed`), false);
+    },
+    credentials: true,
   },
   namespace: '/social',
 })
@@ -20,8 +47,41 @@ export class SocialGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly logger = new Logger(SocialGateway.name);
 
-  handleConnection(client: Socket) {
-    this.logger.log(`WebSocket client connected: ${client.id}`);
+  constructor(@Optional() private readonly jwtService?: JwtService) {}
+
+  async handleConnection(client: Socket) {
+    try {
+      if (!this.jwtService) {
+        client.disconnect(true);
+        return;
+      }
+      const rawToken =
+        (typeof client.handshake?.auth?.token === 'string' && client.handshake.auth.token) ||
+        (typeof client.handshake?.headers?.authorization === 'string' &&
+          client.handshake.headers.authorization) ||
+        '';
+      const token = rawToken.replace(/^Bearer\s+/i, '').trim();
+      if (!token) {
+        client.disconnect(true);
+        return;
+      }
+
+      const payload = await this.jwtService.verifyAsync<{ sub: string }>(token, {
+        algorithms: ['HS256'],
+        ignoreExpiration: false,
+      });
+      if (!payload?.sub) {
+        client.disconnect(true);
+        return;
+      }
+
+      client.data = client.data || {};
+      client.data.userId = payload.sub;
+      client.join(`user:${payload.sub}`);
+      this.logger.log(`Authenticated social WebSocket client: ${client.id}`);
+    } catch {
+      client.disconnect(true);
+    }
   }
 
   handleDisconnect(client: Socket) {
@@ -30,10 +90,12 @@ export class SocialGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('subscribe_account')
   handleSubscribeAccount(client: Socket, payload: { socialAccountId: string }) {
+    if (!client.data?.userId) {
+      client.disconnect(true);
+      return;
+    }
     if (payload?.socialAccountId) {
-      client.join(`account_${payload.socialAccountId}`);
-      this.logger.log(`Client ${client.id} subscribed to room account_${payload.socialAccountId}`);
-      return { event: 'subscribed', room: `account_${payload.socialAccountId}` };
+      client.join(`user:${client.data.userId}`);
     }
   }
 
@@ -42,16 +104,17 @@ export class SocialGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.logger.debug(`WebSocket server not attached; skipping broadcast for ${socialAccountId}`);
       return;
     }
-    this.logger.log(`Emitting real-time stats update for account ${socialAccountId}`);
-    this.server.to(`account_${socialAccountId}`).emit('social_stats_updated', {
+
+    const userId = data?.userId;
+    if (!userId) {
+      this.logger.debug(`Skipping social metrics emit without owner userId for ${socialAccountId}`);
+      return;
+    }
+
+    const safeData = sanitizeMetricsPayload(data);
+    this.server.to(`user:${userId}`).emit('social_stats_updated', {
       socialAccountId,
-      data,
-      timestamp: new Date().toISOString(),
-    });
-    // Also emit broadcast event
-    this.server.emit('global_stats_updated', {
-      socialAccountId,
-      data,
+      ...safeData,
       timestamp: new Date().toISOString(),
     });
   }

@@ -19,15 +19,13 @@ export class FrankfurterProvider implements FXProvider {
     let lastError: any = null;
 
     for (const url of urls) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6000);
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-
         const res = await fetch(url, {
           signal: controller.signal,
           headers: { Accept: 'application/json' },
         });
-        clearTimeout(timeout);
 
         if (res.ok) {
           const data = await res.json();
@@ -45,6 +43,8 @@ export class FrankfurterProvider implements FXProvider {
         }
       } catch (err) {
         lastError = err;
+      } finally {
+        clearTimeout(timeout);
       }
     }
 

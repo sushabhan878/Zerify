@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useRef } from 'react';
 import { UploadCloud, Image as ImageIcon, CheckCircle2, Loader2, X, AlertCircle } from 'lucide-react';
 

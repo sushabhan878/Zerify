@@ -53,6 +53,7 @@ export class CardPayoutDto {
 
 export class WithdrawMoneyDto {
   @ApiProperty({ example: 5000, description: 'Amount in Rupees to withdraw' })
+  @Type(() => Number)
   @IsNumber()
   @Min(100, { message: 'Minimum withdrawal amount is ₹100' })
   amount: number;
@@ -105,11 +106,20 @@ export class WithdrawMoneyDto {
 
   @ApiPropertyOptional({ example: 5000, description: 'Gross withdrawal amount before platform fee' })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   grossAmount?: number;
 
   @ApiPropertyOptional({ example: 350, description: 'Zerify 7% platform fee' })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   zerifyFee?: number;
+}
+
+export class SaveUpiDto {
+  @ApiProperty({ example: 'brand@okhdfcbank', description: 'UPI VPA address' })
+  @IsNotEmpty()
+  @IsString()
+  upiId: string;
 }

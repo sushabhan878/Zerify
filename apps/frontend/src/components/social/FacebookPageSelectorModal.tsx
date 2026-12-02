@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Facebook, CheckCircle2, AlertCircle, Loader2, Check, X, ShieldCheck } from 'lucide-react';
@@ -45,7 +46,7 @@ export default function FacebookPageSelectorModal({
     const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    const queryUrl = userId ? `${apiUrl}/social/facebook/pages?userId=${encodeURIComponent(userId)}` : `${apiUrl}/social/facebook/pages`;
+    const queryUrl = `${apiUrl}/social/facebook/pages`;
 
     fetch(queryUrl, { headers })
       .then(async (res) => {
@@ -131,7 +132,6 @@ export default function FacebookPageSelectorModal({
         headers,
         body: JSON.stringify({
           pageIds: Array.from(selectedIds),
-          userId,
         }),
       });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, Download, Loader2 } from 'lucide-react';
@@ -195,7 +196,7 @@ export default function StatisticView() {
         change: '+15.2%',
       },
     };
-  }, [analyticsData, selectedPlatform, accounts, totalFollowers, avgEngagement]);
+  }, [analyticsData, selectedPlatform, effectiveAccounts, profileData, totalFollowers, avgEngagement]);
 
   return (
     <motion.div

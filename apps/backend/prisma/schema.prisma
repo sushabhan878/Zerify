@@ -1220,7 +1220,7 @@ model CampaignReview {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([campaignId, reviewerUserId, reviewType])
+  @@unique([campaignId, reviewerUserId, reviewType, revieweeInfluencerId, revieweeBrandId])
   @@index([campaignId, reviewType])
   @@index([revieweeInfluencerId])
   @@index([revieweeBrandId])

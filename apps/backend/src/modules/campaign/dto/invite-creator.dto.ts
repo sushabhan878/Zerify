@@ -1,4 +1,5 @@
-import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString } from 'class-validator';
+import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { PaymentModel } from '@prisma/client';
 
 export class InviteCreatorDto {
@@ -6,7 +7,9 @@ export class InviteCreatorDto {
   @IsNotEmpty()
   influencerProfileId: string;
 
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   compensationAmount: number;
 
   @IsOptional()

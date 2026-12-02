@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Search, FileText, AlertCircle, Compass } from 'lucide-react';
 import ApplicationKpiBar from './subcomponents/ApplicationKpiBar';
@@ -157,6 +159,8 @@ export default function ApplicationsSection({ onNavigate }: ApplicationsSectionP
     }
   }, [userCurrency, rates, formatUserCurrency]);
 
+  useReadRefresh('campaigns', () => loadData());
+
   useEffect(() => {
     loadData();
     window.addEventListener('zerify_counter_offer_updated', loadData);
@@ -172,8 +176,9 @@ export default function ApplicationsSection({ onNavigate }: ApplicationsSectionP
           await ApplicationService.withdrawApplication(id);
         }
         setApplications((prev) => prev.filter((a) => a.id !== id));
-      } catch (err) {
+      } catch (err: any) {
         console.error('Failed to withdraw application:', err);
+        toastError(err?.message || 'Failed to withdraw application. Please try again.');
       }
     }
   };
@@ -187,18 +192,9 @@ export default function ApplicationsSection({ onNavigate }: ApplicationsSectionP
         localStorage.removeItem(`zerify_counter_offer_${appId}`);
       }
       loadData();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to accept counter offer:', err);
-      if (appId) {
-        localStorage.removeItem(`zerify_counter_offer_${appId}`);
-        setApplications((prev) =>
-          prev.map((app) =>
-            app.id === appId
-              ? { ...app, status: 'CONTRACT_SENT', isCounterOffer: false }
-              : app
-          )
-        );
-      }
+      toastError(err?.message || 'Failed to accept offer. Please try again.');
     }
   };
 
@@ -211,18 +207,9 @@ export default function ApplicationsSection({ onNavigate }: ApplicationsSectionP
         localStorage.removeItem(`zerify_counter_offer_${appId}`);
       }
       loadData();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to decline counter offer:', err);
-      if (appId) {
-        localStorage.removeItem(`zerify_counter_offer_${appId}`);
-        setApplications((prev) =>
-          prev.map((app) =>
-            app.id === appId
-              ? { ...app, status: 'DECLINED', isCounterOffer: false }
-              : app
-          )
-        );
-      }
+      toastError(err?.message || 'Failed to decline offer. Please try again.');
     }
   };
 

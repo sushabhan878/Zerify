@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -126,12 +127,20 @@ export class AttachmentService {
    * Confirms a finished upload and publishes the file message.
    * The size is re-checked here so a client cannot under-report at signing time.
    */
-  async completeUpload(userId: string, attachmentId: string, dto: CompleteUploadDto) {
+  async completeUpload(
+    userId: string,
+    attachmentId: string,
+    dto: CompleteUploadDto,
+    conversationId?: string,
+  ) {
     const attachment = await this.repository.findAttachmentById(attachmentId);
     if (!attachment) {
       throw new NotFoundException(MESSAGING_ERRORS.ATTACHMENT_NOT_FOUND);
     }
     if (attachment.uploaderId !== userId) {
+      throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
+    }
+    if (conversationId && attachment.conversationId !== conversationId) {
       throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
     }
 
@@ -140,12 +149,24 @@ export class AttachmentService {
       throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
     }
 
+    if (attachment.status === AttachmentStatus.BLOCKED) {
+      throw new BadRequestException(MESSAGING_ERRORS.ATTACHMENT_NOT_AVAILABLE);
+    }
+
     if (attachment.messageId) {
-      // Already completed — return the existing message rather than duplicating.
       const existing = await this.repository.findMessageById(attachment.messageId);
-      if (existing) {
+      if (
+        existing &&
+        dto.clientMessageId &&
+        existing.clientMessageId === dto.clientMessageId
+      ) {
         return { message: this.messageService.toDto(existing), deduped: true };
       }
+      throw new ConflictException('Attachment is already attached to a message');
+    }
+
+    if (dto.publicId && attachment.objectKey && dto.publicId !== attachment.objectKey) {
+      throw new BadRequestException('Uploaded object key does not match issued attachment target');
     }
 
     const actualSize = dto.bytes ?? attachment.fileSize;
@@ -156,7 +177,7 @@ export class AttachmentService {
 
     await this.repository.updateAttachment(attachmentId, {
       status: AttachmentStatus.AVAILABLE,
-      publicId: dto.publicId,
+      publicId: attachment.objectKey || dto.publicId,
       fileSize: actualSize,
     });
 

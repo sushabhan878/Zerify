@@ -125,35 +125,11 @@ export class TwitterProvider implements ISocialProvider {
     const clientId = this.getClientId();
     const clientSecret = this.getClientSecret();
 
-    // Development / Mock fallback when client credentials are not configured or in unit test mock mode
-    if (!clientId || !clientSecret || code.startsWith('mock_')) {
-      this.logger.warn('X / Twitter client credentials not fully configured or mock code used; using mock account.');
-      return [
-        {
-          platform: SocialPlatform.TWITTER,
-          platformUserId: `x_${Date.now()}`,
-          username: 'ZerifyCreatorX',
-          displayName: 'Zerify Creator (X)',
-          avatar: 'https://images.unsplash.com/photo-1611605698323-b1e992d3777f?w=150&auto=format&fit=crop',
-          followerCount: 18400,
-          profileUrl: 'https://x.com/ZerifyCreatorX',
-          accessToken: `x_access_token_${code.substring(0, 10)}`,
-          refreshToken: `x_refresh_token_${Date.now()}`,
-          expiresAt: new Date(Date.now() + 7200 * 1000),
-          rawData: {
-            id: `x_${Date.now()}`,
-            username: 'ZerifyCreatorX',
-            name: 'Zerify Creator (X)',
-            description: 'Creator on X sharing content with Zerify ecosystem',
-            public_metrics: {
-              followers_count: 18400,
-              following_count: 520,
-              tweet_count: 850,
-            },
-            verified_type: 'blue',
-          },
-        },
-      ];
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('X / Twitter OAuth credentials are not configured');
+    }
+    if (!code || code.startsWith('mock_')) {
+      throw new BadRequestException('Invalid or simulated X authorization code');
     }
 
     try {

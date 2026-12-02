@@ -3,7 +3,8 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthRepository } from '../auth.repository';
 
-import * as jwt from 'jsonwebtoken';
+import { ConfigService } from '@nestjs/config';
+import { jwtOptions } from '../jwt.config';
 
 export interface JwtPayload {
   sub: string;
@@ -13,36 +14,19 @@ export interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private readonly authRepository: AuthRepository) {
-    const primarySecret = process.env.JWT_SECRET || 'zerify-secret-key-super-secure-jwt';
-    const fallbackSecrets = [
-      primarySecret,
-      'zerify-dev-secret-key-super-secure',
-      'zerify-secret-key-super-secure-jwt',
-    ];
-
+  constructor(private readonly authRepository: AuthRepository, config: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      ignoreExpiration: process.env.NODE_ENV !== 'production',
-      secretOrKeyProvider: (
-        _req: any,
-        rawJwtToken: string,
-        done: (err: any, secret?: string) => void,
-      ) => {
-        for (const sec of fallbackSecrets) {
-          try {
-            jwt.verify(rawJwtToken, sec, { ignoreExpiration: true });
-            return done(null, sec);
-          } catch {
-            // continue checking other secrets
-          }
-        }
-        return done(null, primarySecret);
-      },
+      ignoreExpiration: false,
+      secretOrKey: jwtOptions(config).secret,
+      algorithms: ['HS256'],
     });
   }
 
   async validate(payload: JwtPayload) {
+    if (!payload || typeof payload.sub !== 'string' || !payload.sub) {
+      throw new UnauthorizedException('Invalid access token');
+    }
     const user = await this.authRepository.findById(payload.sub);
     if (!user) {
       throw new UnauthorizedException('User no longer exists or invalid token');

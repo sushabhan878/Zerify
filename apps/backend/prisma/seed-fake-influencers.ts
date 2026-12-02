@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, SocialPlatform, SocialAccountStatus, DemographicType, MediaType } from '@prisma/client';
+import { PrismaClient, UserRole, SocialPlatform, SocialAccountStatus, MediaType } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -21,7 +21,7 @@ export const FAKE_INFLUENCERS = [
     minPricePerReel: 1200,
     currency: 'USD',
     responseTime: 'Within 6 hours',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
     pricingRange: '$1,200 – $3,500',
     paymentDetails: {
       bankName: 'JPMorgan Chase Bank',
@@ -51,7 +51,7 @@ export const FAKE_INFLUENCERS = [
       platformUserId: 'ig_marcustech_101',
       username: 'marcustech',
       handle: '@marcustech',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
       followerCount: 245000,
       engagementRate: 4.2,
       profileUrl: 'https://instagram.com/marcustech',
@@ -61,7 +61,7 @@ export const FAKE_INFLUENCERS = [
       metadata: {
         username: 'marcustech',
         displayName: 'Marcus Vance | Tech & AI',
-        avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80',
+        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80',
         bio: 'Tech reviewer & AI engineer. Unboxing future gadgets.',
         website: 'https://marcustech.io',
         profileUrl: 'https://instagram.com/marcustech',
@@ -72,10 +72,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Tech & Science',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 45.2 },
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 28.5 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 52.0 },
-        { type: DemographicType.COUNTRY, key: 'IN', label: 'India', value: 18.4 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 45.2 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 28.5 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 52.0 },
+        { type: 'COUNTRY', key: 'IN', label: 'India', value: 18.4 },
       ],
       performance: [
         { recordedAt: new Date('2026-07-01'), reach: 520000, impressions: 890000, profileViews: 34000, websiteClicks: 4200, accountsEngaged: 48000, totalInteractions: 92000, followerCount: 240000, engagementRate: 4.1 },
@@ -162,10 +162,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Beauty, Cosmetics & Personal Care',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.F', label: 'Female 18-24', value: 58.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 31.2 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 65.0 },
-        { type: DemographicType.COUNTRY, key: 'CA', label: 'Canada', value: 14.5 },
+        { type: 'AGE_GENDER', key: '18-24.F', label: 'Female 18-24', value: 58.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 31.2 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 65.0 },
+        { type: 'COUNTRY', key: 'CA', label: 'Canada', value: 14.5 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 310000, impressions: 480000, profileViews: 18000, websiteClicks: 2100, accountsEngaged: 28000, totalInteractions: 44000, followerCount: 115000, engagementRate: 3.8 },
@@ -251,9 +251,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Fitness & Health',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 52.0 },
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 30.1 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 68.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 52.0 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 30.1 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 68.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 890000, impressions: 1450000, profileViews: 65000, websiteClicks: 8400, accountsEngaged: 98000, totalInteractions: 195000, followerCount: 380000, engagementRate: 5.1 },
@@ -339,9 +339,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Fashion & Apparel',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.F', label: 'Female 18-24', value: 48.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 42.0 },
-        { type: DemographicType.COUNTRY, key: 'GB', label: 'United Kingdom', value: 72.0 },
+        { type: 'AGE_GENDER', key: '18-24.F', label: 'Female 18-24', value: 48.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 42.0 },
+        { type: 'COUNTRY', key: 'GB', label: 'United Kingdom', value: 72.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 110000, impressions: 180000, profileViews: 9500, websiteClicks: 1400, accountsEngaged: 14000, totalInteractions: 31000, followerCount: 48000, engagementRate: 6.4 },
@@ -427,10 +427,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Food & Gourmet Dining',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 41.0 },
-        { type: DemographicType.AGE_GENDER, key: '35-44.F', label: 'Female 35-44', value: 29.0 },
-        { type: DemographicType.COUNTRY, key: 'IT', label: 'Italy', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 30.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 41.0 },
+        { type: 'AGE_GENDER', key: '35-44.F', label: 'Female 35-44', value: 29.0 },
+        { type: 'COUNTRY', key: 'IT', label: 'Italy', value: 35.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 30.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 450000, impressions: 780000, profileViews: 31000, websiteClicks: 3900, accountsEngaged: 42000, totalInteractions: 91000, followerCount: 195000, engagementRate: 4.7 },
@@ -516,9 +516,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Travel & Photography',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 49.0 },
-        { type: DemographicType.COUNTRY, key: 'CA', label: 'Canada', value: 40.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 38.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 49.0 },
+        { type: 'COUNTRY', key: 'CA', label: 'Canada', value: 40.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 38.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 380000, impressions: 620000, profileViews: 22000, websiteClicks: 3100, accountsEngaged: 35000, totalInteractions: 64000, followerCount: 160000, engagementRate: 4.0 },
@@ -604,9 +604,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Gaming & Esports',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 65.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 25.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 60.0 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 65.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 25.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 60.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 1400000, impressions: 2800000, profileViews: 120000, websiteClicks: 18500, accountsEngaged: 210000, totalInteractions: 440000, followerCount: 620000, engagementRate: 7.2 },
@@ -692,9 +692,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Home Decor & Interiors',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 54.0 },
-        { type: DemographicType.COUNTRY, key: 'DE', label: 'Germany', value: 45.0 },
-        { type: DemographicType.COUNTRY, key: 'FR', label: 'France', value: 20.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 54.0 },
+        { type: 'COUNTRY', key: 'DE', label: 'Germany', value: 45.0 },
+        { type: 'COUNTRY', key: 'FR', label: 'France', value: 20.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 140000, impressions: 220000, profileViews: 12000, websiteClicks: 1800, accountsEngaged: 16000, totalInteractions: 28000, followerCount: 62000, engagementRate: 4.5 },
@@ -780,9 +780,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Finance & Technology',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 68.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'AE', label: 'UAE', value: 22.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 68.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 35.0 },
+        { type: 'COUNTRY', key: 'AE', label: 'UAE', value: 22.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 310000, impressions: 520000, profileViews: 19000, websiteClicks: 3400, accountsEngaged: 22000, totalInteractions: 45000, followerCount: 130000, engagementRate: 3.5 },
@@ -868,9 +868,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Science & Technology',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 55.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'IN', label: 'India', value: 85.0 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 55.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 35.0 },
+        { type: 'COUNTRY', key: 'IN', label: 'India', value: 85.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 980000, impressions: 1800000, profileViews: 85000, websiteClicks: 12000, accountsEngaged: 110000, totalInteractions: 240000, followerCount: 420000, engagementRate: 5.8 },
@@ -956,10 +956,10 @@ export const FAKE_INFLUENCERS = [
         category: 'People & Parenting',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 58.0 },
-        { type: DemographicType.AGE_GENDER, key: '35-44.F', label: 'Female 35-44', value: 32.0 },
-        { type: DemographicType.COUNTRY, key: 'CA', label: 'Canada', value: 50.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 40.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 58.0 },
+        { type: 'AGE_GENDER', key: '35-44.F', label: 'Female 35-44', value: 32.0 },
+        { type: 'COUNTRY', key: 'CA', label: 'Canada', value: 50.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 40.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 410000, impressions: 690000, profileViews: 28000, websiteClicks: 3200, accountsEngaged: 39000, totalInteractions: 68000, followerCount: 175000, engagementRate: 3.9 },
@@ -1045,9 +1045,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Autos & Vehicles',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 62.0 },
-        { type: DemographicType.COUNTRY, key: 'ES', label: 'Spain', value: 50.0 },
-        { type: DemographicType.COUNTRY, key: 'DE', label: 'Germany', value: 22.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 62.0 },
+        { type: 'COUNTRY', key: 'ES', label: 'Spain', value: 50.0 },
+        { type: 'COUNTRY', key: 'DE', label: 'Germany', value: 22.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 350000, impressions: 580000, profileViews: 21000, websiteClicks: 2900, accountsEngaged: 31000, totalInteractions: 67000, followerCount: 140000, engagementRate: 4.8 },
@@ -1133,8 +1133,8 @@ export const FAKE_INFLUENCERS = [
         category: 'Health & Wellness',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 65.0 },
-        { type: DemographicType.COUNTRY, key: 'IN', label: 'India', value: 78.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 65.0 },
+        { type: 'COUNTRY', key: 'IN', label: 'India', value: 78.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 190000, impressions: 320000, profileViews: 15000, websiteClicks: 2100, accountsEngaged: 24000, totalInteractions: 44000, followerCount: 85000, engagementRate: 5.2 },
@@ -1220,9 +1220,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Business & Entrepreneurship',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 45.0 },
-        { type: DemographicType.AGE_GENDER, key: '35-44.M', label: 'Male 35-44', value: 38.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 65.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 45.0 },
+        { type: 'AGE_GENDER', key: '35-44.M', label: 'Male 35-44', value: 38.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 65.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 120000, impressions: 210000, profileViews: 14000, websiteClicks: 2800, accountsEngaged: 15000, totalInteractions: 22000, followerCount: 55000, engagementRate: 4.1 },
@@ -1308,10 +1308,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Luxury Goods & Jewelry',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '35-44.M', label: 'Male 35-44', value: 52.0 },
-        { type: DemographicType.AGE_GENDER, key: '45-54.M', label: 'Male 45-54', value: 30.0 },
-        { type: DemographicType.COUNTRY, key: 'CH', label: 'Switzerland', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 30.0 },
+        { type: 'AGE_GENDER', key: '35-44.M', label: 'Male 35-44', value: 52.0 },
+        { type: 'AGE_GENDER', key: '45-54.M', label: 'Male 45-54', value: 30.0 },
+        { type: 'COUNTRY', key: 'CH', label: 'Switzerland', value: 35.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 30.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 85000, impressions: 140000, profileViews: 7500, websiteClicks: 1200, accountsEngaged: 8900, totalInteractions: 1450, followerCount: 39000, engagementRate: 3.1 },
@@ -1397,9 +1397,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Fashion & Footwear',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 62.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 28.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 75.0 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 62.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 28.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 75.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 590000, impressions: 980000, profileViews: 48000, websiteClicks: 6200, accountsEngaged: 65000, totalInteractions: 135000, followerCount: 210000, engagementRate: 6.1 },
@@ -1485,10 +1485,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Science & Education',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.F', label: 'Female 18-24', value: 38.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 42.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'DE', label: 'Germany', value: 20.0 },
+        { type: 'AGE_GENDER', key: '18-24.F', label: 'Female 18-24', value: 38.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 42.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 35.0 },
+        { type: 'COUNTRY', key: 'DE', label: 'Germany', value: 20.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 180000, impressions: 310000, profileViews: 14000, websiteClicks: 2400, accountsEngaged: 21000, totalInteractions: 39000, followerCount: 72000, engagementRate: 5.5 },
@@ -1574,8 +1574,8 @@ export const FAKE_INFLUENCERS = [
         category: 'Food & Beverage',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 50.0 },
-        { type: DemographicType.COUNTRY, key: 'AU', label: 'Australia', value: 65.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 50.0 },
+        { type: 'COUNTRY', key: 'AU', label: 'Australia', value: 65.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 45000, impressions: 72000, profileViews: 4100, websiteClicks: 650, accountsEngaged: 5800, totalInteractions: 14500, followerCount: 18000, engagementRate: 8.2 },
@@ -1661,9 +1661,9 @@ export const FAKE_INFLUENCERS = [
         category: 'Health & Medical',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '25-34.F', label: 'Female 25-34', value: 48.0 },
-        { type: DemographicType.AGE_GENDER, key: '35-44.F', label: 'Female 35-44', value: 35.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 70.0 },
+        { type: 'AGE_GENDER', key: '25-34.F', label: 'Female 25-34', value: 48.0 },
+        { type: 'AGE_GENDER', key: '35-44.F', label: 'Female 35-44', value: 35.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 70.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 390000, impressions: 680000, profileViews: 29000, websiteClicks: 3800, accountsEngaged: 36000, totalInteractions: 69000, followerCount: 150000, engagementRate: 4.6 },
@@ -1749,10 +1749,10 @@ export const FAKE_INFLUENCERS = [
         category: 'Music & Audio',
       },
       demographics: [
-        { type: DemographicType.AGE_GENDER, key: '18-24.M', label: 'Male 18-24', value: 45.0 },
-        { type: DemographicType.AGE_GENDER, key: '25-34.M', label: 'Male 25-34', value: 40.0 },
-        { type: DemographicType.COUNTRY, key: 'FR', label: 'France', value: 45.0 },
-        { type: DemographicType.COUNTRY, key: 'US', label: 'United States', value: 25.0 },
+        { type: 'AGE_GENDER', key: '18-24.M', label: 'Male 18-24', value: 45.0 },
+        { type: 'AGE_GENDER', key: '25-34.M', label: 'Male 25-34', value: 40.0 },
+        { type: 'COUNTRY', key: 'FR', label: 'France', value: 45.0 },
+        { type: 'COUNTRY', key: 'US', label: 'United States', value: 25.0 },
       ],
       performance: [
         { recordedAt: new Date('2026-08-01'), reach: 210000, impressions: 380000, profileViews: 16000, websiteClicks: 2100, accountsEngaged: 23000, totalInteractions: 45000, followerCount: 92000, engagementRate: 4.9 },
@@ -1817,6 +1817,11 @@ async function main() {
         responseTime: item.responseTime,
         avatarUrl: item.avatarUrl,
         pricingRange: item.pricingRange,
+        totalFollowers: item.socialAccount?.followerCount ?? 0,
+        totalReach: (item.socialAccount?.performance?.[0]?.reach) ?? (item.socialAccount?.followerCount ?? 0) * 2,
+        avgEngagementRate: item.socialAccount?.engagementRate ?? 0,
+        completionPercentage: 100,
+        isOnboardingCompleted: true,
       },
       create: {
         userId: user.id,
@@ -1837,6 +1842,11 @@ async function main() {
         responseTime: item.responseTime,
         avatarUrl: item.avatarUrl,
         pricingRange: item.pricingRange,
+        totalFollowers: item.socialAccount?.followerCount ?? 0,
+        totalReach: (item.socialAccount?.performance?.[0]?.reach) ?? (item.socialAccount?.followerCount ?? 0) * 2,
+        avgEngagementRate: item.socialAccount?.engagementRate ?? 0,
+        completionPercentage: 100,
+        isOnboardingCompleted: true,
       },
     });
 
@@ -1885,16 +1895,27 @@ async function main() {
     if (item.socialAccount) {
       const sa = item.socialAccount;
       
-      // Delete existing social account for user & platform if exists
+      // Upsert SocialAccount instead of destructive delete to preserve foreign key relations
       const existingSa = await prisma.socialAccount.findFirst({
         where: { userId: user.id, platform: sa.platform },
       });
 
       if (existingSa) {
-        await prisma.socialAccount.delete({ where: { id: existingSa.id } });
-      }
-
-      await prisma.socialAccount.create({
+        await prisma.socialAccount.update({
+          where: { id: existingSa.id },
+          data: {
+            username: sa.username,
+            handle: sa.handle,
+            avatar: sa.avatar,
+            followerCount: sa.followerCount,
+            engagementRate: sa.engagementRate,
+            profileUrl: sa.profileUrl,
+            isVerified: sa.isVerified,
+            status: sa.status,
+          },
+        });
+      } else {
+        await prisma.socialAccount.create({
         data: {
           userId: user.id,
           platform: sa.platform,
@@ -1911,8 +1932,22 @@ async function main() {
           metadata: {
             create: sa.metadata,
           },
-          demographics: {
-            create: sa.demographics,
+          audienceGenders: {
+            create: Object.entries(sa.demographics.filter(d => d.type === 'AGE_GENDER').reduce((totals: Record<string, number>, d) => {
+              const gender = d.key.split('.')[1] || 'U';
+              totals[gender] = (totals[gender] || 0) + d.value;
+              return totals;
+            }, {})).map(([gender, percentage]) => ({ gender, percentage })),
+          },
+          audienceAgeGroups: {
+            create: Object.entries(sa.demographics.filter(d => d.type === 'AGE_GENDER').reduce((totals: Record<string, number>, d) => {
+              const ageRange = d.key.split('.')[0];
+              totals[ageRange] = (totals[ageRange] || 0) + d.value;
+              return totals;
+            }, {})).map(([ageRange, percentage]) => ({ ageRange, percentage })),
+          },
+          audienceCountries: {
+            create: sa.demographics.filter(d => d.type === 'COUNTRY').map(d => ({ countryCode: d.key, countryName: d.label, percentage: d.value })),
           },
           performance: {
             create: sa.performance,
@@ -1921,7 +1956,8 @@ async function main() {
             create: sa.contents,
           },
         },
-      });
+        });
+      }
     }
 
     count++;

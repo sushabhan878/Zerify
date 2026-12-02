@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { CacheModule } from '@nestjs/cache-manager';
+import { ReadCacheModule } from './common/cache/read-cache.module';
+import { ReadCacheInterceptor } from './common/cache/read-cache.interceptor';
+import { resolve } from 'path';
 import { AppController } from './app.controller';
 import { PrismaModule } from './database/prisma.module';
 import { VipAccessModule } from './modules/vip-access/vip-access.module';
@@ -16,16 +18,16 @@ import { ReviewModule } from './modules/review/review.module';
 import { CurrencyModule } from './modules/currency/currency.module';
 import { MailModule } from './modules/mail/mail.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { SensitiveFieldsInterceptor } from './common/interceptors/sensitive-fields.interceptor';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: [resolve(__dirname, '../.env'), resolve(process.cwd(), '.env')],
     }),
-    CacheModule.register({
-      isGlobal: true,
-      ttl: 300 * 1000, // 5 minutes default TTL
-    }),
+    ReadCacheModule,
     PrismaModule,
     VipAccessModule,
     AuthModule,
@@ -42,7 +44,10 @@ import { BillingModule } from './modules/billing/billing.module';
     BillingModule,
   ],
   controllers: [AppController],
-  providers: [],
+  providers: [
+    { provide: APP_INTERCEPTOR, useClass: SensitiveFieldsInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: ReadCacheInterceptor },
+  ],
 })
 export class AppModule {}
 

@@ -47,7 +47,7 @@ export class OutboxService {
    */
   @Interval(2000)
   async processPending(): Promise<void> {
-    if (this.processing) return; // Never overlap runs.
+    if (process.env.NODE_ENV === 'test' || this.processing) return; // Never run pollers in test or overlap runs.
     this.processing = true;
 
     try {

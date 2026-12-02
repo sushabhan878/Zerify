@@ -23,6 +23,9 @@ export interface BrandPartnerItem {
   website?: string;
   totalDeals: number;
   totalPaid: string;
+  rawTotalPaid?: number;
+  paidByCurrency?: Array<{ currency: string; amount: number }>;
+  paidCurrency?: string;
   lastWorked: string;
   contactPerson: string;
   contactRole: string;

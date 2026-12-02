@@ -1,5 +1,8 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
+import { accountStorageKey } from '@/lib/query-cache';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { slugify } from '@/utils/dashboardRoutes';
@@ -273,7 +276,7 @@ export default function CampaignDiscoverySection() {
   const [savedCampaignIds, setSavedCampaignIds] = useState<Set<string>>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('zerify_saved_campaigns');
+        const saved = localStorage.getItem(accountStorageKey('zerify_saved_campaigns'));
         if (saved) return new Set(JSON.parse(saved));
       } catch (e) {}
     }
@@ -290,7 +293,7 @@ export default function CampaignDiscoverySection() {
         next.add(id);
       }
       try {
-        localStorage.setItem('zerify_saved_campaigns', JSON.stringify(Array.from(next)));
+        localStorage.setItem(accountStorageKey('zerify_saved_campaigns'), JSON.stringify(Array.from(next)));
       } catch (e) {}
       return next;
     });
@@ -347,6 +350,8 @@ export default function CampaignDiscoverySection() {
       setIsRefreshing(false);
     }
   }, [searchQuery, quickFilters, userCurrency]);
+
+  useReadRefresh('campaigns', () => fetchCampaigns());
 
   useEffect(() => {
     fetchCampaigns();

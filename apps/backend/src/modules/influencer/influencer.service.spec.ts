@@ -37,6 +37,7 @@ describe('InfluencerService', () => {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
+      invalidate: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -61,11 +62,10 @@ describe('InfluencerService', () => {
     expect(repository.findByUserId).toHaveBeenCalledWith('user-123');
   });
 
-  it('should fallback to first profile if userId is not found', async () => {
+  it('must not expose the first profile when the requested user is not found', async () => {
     (repository.findByUserId as jest.Mock).mockResolvedValueOnce(null);
-    const profile = await service.getProfile('non-existent');
-    expect(profile).toBeDefined();
-    expect(repository.findFirstProfile).toHaveBeenCalled();
+    await expect(service.getProfile('non-existent')).rejects.toThrow('Influencer profile not found');
+    expect(repository.findFirstProfile).not.toHaveBeenCalled();
   });
 
   it('should update influencer basic profile information and purge cache', async () => {
@@ -78,6 +78,6 @@ describe('InfluencerService', () => {
     const updated = await service.updateProfile('user-123', updateDto);
     expect(updated).toBeDefined();
     expect(repository.updateProfile).toHaveBeenCalledWith('user-123', updateDto);
-    expect(mockCacheManager.del).toHaveBeenCalledWith('influencer:profile:user-123');
+    expect(mockCacheManager.invalidate).toHaveBeenCalledWith(['profiles', 'directory', 'campaigns']);
   });
 });

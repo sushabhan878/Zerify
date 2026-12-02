@@ -498,10 +498,12 @@ export class WalletService {
     const cfStatus = await this.cashfreeProvider.getOrder(payment.providerOrderId);
 
     const isSandbox = this.configService.get<string>('CASHFREE_ENVIRONMENT', 'sandbox') === 'sandbox';
+    const simulationAllowed =
+      isSandbox && this.configService.get<string>('ALLOW_PAYMENT_SIMULATION') === 'true';
 
     if (
       cfStatus.status === 'SUCCESSFUL' ||
-      (isSandbox && (payment.providerPaymentId?.startsWith('sim_card_') || payment.providerPaymentId?.startsWith('sim_nb_')))
+      (simulationAllowed && (payment.providerPaymentId?.startsWith('sim_card_') || payment.providerPaymentId?.startsWith('sim_nb_')))
     ) {
       const updatedWallet = await this.creditWalletAtomically({
         paymentId: payment.id,
@@ -553,8 +555,10 @@ export class WalletService {
    */
   async simulateAddMoneyPayment(userId: string, paymentIdentifier: string) {
     const isSandbox = this.configService.get<string>('CASHFREE_ENVIRONMENT', 'sandbox') === 'sandbox';
-    if (!isSandbox) {
-      throw new BadRequestException('Payment simulation is only available in sandbox mode');
+    const simulationAllowed =
+      isSandbox && this.configService.get<string>('ALLOW_PAYMENT_SIMULATION') === 'true';
+    if (!simulationAllowed) {
+      throw new BadRequestException('Payment simulation is only available in sandbox mode with ALLOW_PAYMENT_SIMULATION=true');
     }
 
     const brandProfile = await this.prisma.brandProfile.findUnique({
@@ -758,7 +762,11 @@ export class WalletService {
       where: { id: userId },
     });
 
-    const isInfluencer = user?.role === 'INFLUENCER' || dto.zerifyFee !== undefined;
+    if (!user) {
+      throw new NotFoundException('User account not found');
+    }
+
+    const isInfluencer = user.role === 'INFLUENCER';
 
     const influencerProfile = isInfluencer
       ? await this.prisma.influencerProfile.findUnique({
@@ -778,16 +786,30 @@ export class WalletService {
       throw new NotFoundException('User profile not found for this account');
     }
 
+    let cleanAccountNumber: string | undefined;
+    let cleanIfsc: string | undefined;
+    const cleanCard = dto.card?.cardNumber ? dto.card.cardNumber.replace(/\D/g, '') : undefined;
+    const cleanUpi = dto.upiId?.trim();
+
     if (dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking') {
-      if (!dto.bankAccount?.accountNumber && !dto.bankCode) {
-        throw new BadRequestException('Bank account details or bank selection is required');
+      cleanAccountNumber = dto.bankAccount?.accountNumber?.replace(/\s+/g, '');
+      cleanIfsc = dto.bankAccount?.ifscCode?.trim()?.toUpperCase();
+      if (
+        !cleanAccountNumber ||
+        !/^\d{6,20}$/.test(cleanAccountNumber) ||
+        cleanAccountNumber === `99990000${dto.bankCode || ''}`
+      ) {
+        throw new BadRequestException('A valid bank account number (6-20 digits) is required');
+      }
+      if (!cleanIfsc || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+        throw new BadRequestException('A valid 11-character bank IFSC code is required');
       }
     } else if (dto.payoutMethod === 'card') {
-      if (!dto.card?.cardNumber || !dto.card.cardNumber.replace(/\D/g, '')) {
-        throw new BadRequestException('A valid 15 or 16-digit card number is required for Card withdrawal');
+      if (!cleanCard || cleanCard.length < 13 || cleanCard.length > 19) {
+        throw new BadRequestException('A valid 13 to 19-digit card number is required for Card withdrawal');
       }
     } else if (dto.payoutMethod === 'upi') {
-      if (!dto.upiId || !dto.upiId.trim() || !dto.upiId.includes('@')) {
+      if (!cleanUpi || !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(cleanUpi)) {
         throw new BadRequestException('A valid UPI ID (e.g. name@okhdfcbank) is required for UPI payout');
       }
     } else {
@@ -795,29 +817,64 @@ export class WalletService {
     }
 
     const transferId = `wd_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const cleanCard = dto.card?.cardNumber ? dto.card.cardNumber.replace(/\D/g, '') : undefined;
 
     if (brandProfile) {
       // BRAND FLOW (0% fee, from BrandWallet)
-      const wallet = await this.prisma.brandWallet.findUnique({
-        where: { brandId: brandProfile.id },
-      });
-
-      if (!wallet) {
-        throw new NotFoundException('Brand wallet not found');
-      }
-
       const amountInRupees = Number(dto.amount);
-      if (isNaN(amountInRupees) || amountInRupees < 100) {
+      if (!Number.isFinite(amountInRupees) || amountInRupees < 100) {
         throw new BadRequestException('Minimum withdrawal amount is ₹100');
       }
 
       const amountPaise = BigInt(Math.round(amountInRupees * 100));
-      if (wallet.balancePaise < amountPaise) {
-        throw new BadRequestException(
-          `Insufficient wallet balance. Available: ₹${(Number(wallet.balancePaise) / 100).toFixed(2)}, Requested: ₹${amountInRupees}`,
-        );
-      }
+
+      const destLabel =
+        dto.payoutMethod === 'upi'
+          ? `UPI (${cleanUpi})`
+          : dto.payoutMethod === 'card'
+          ? `Card (••••${cleanCard?.slice(-4) || 'CARD'})`
+          : `Bank (${cleanIfsc} ••••${cleanAccountNumber?.slice(-4) || ''})`;
+
+      // Reserve and debit wallet balance atomically BEFORE invoking Cashfree transfer
+      const reserved = await this.prisma.$transaction(async (tx) => {
+        const wallet = await tx.brandWallet.findUnique({
+          where: { brandId: brandProfile.id },
+        });
+        if (!wallet) {
+          throw new NotFoundException('Brand wallet not found');
+        }
+
+        await tx.$queryRaw`SELECT "id" FROM "brand_wallets" WHERE "id" = ${wallet.id} FOR UPDATE`;
+
+        const freshWallet = await tx.brandWallet.findUniqueOrThrow({
+          where: { id: wallet.id },
+        });
+
+        if (freshWallet.balancePaise < amountPaise) {
+          throw new BadRequestException(
+            `Insufficient wallet balance. Available: ₹${(Number(freshWallet.balancePaise) / 100).toFixed(2)}, Requested: ₹${amountInRupees}`,
+          );
+        }
+
+        const decWallet = await tx.brandWallet.update({
+          where: { id: wallet.id },
+          data: {
+            balancePaise: { decrement: amountPaise },
+          },
+        });
+
+        const txRecord = await tx.walletTransaction.create({
+          data: {
+            walletId: wallet.id,
+            type: WalletTransactionType.ADJUSTMENT,
+            status: WalletTransactionStatus.PENDING,
+            amountPaise: amountPaise,
+            currency: wallet.currency,
+            description: `Withdrawal to ${destLabel} [Transfer: ${transferId}]`,
+          },
+        });
+
+        return { walletId: wallet.id, currency: wallet.currency, updatedWallet: decWallet, txRecordId: txRecord.id };
+      });
 
       const beneficiaryName =
         dto.payoutMethod === 'card'
@@ -842,73 +899,65 @@ export class WalletService {
           beneficiaryName,
           beneficiaryPhone,
           beneficiaryEmail,
-          accountNumber: dto.bankAccount?.accountNumber?.replace(/\s+/g, '') || (dto.bankCode ? `99990000${dto.bankCode}` : undefined),
-          ifsc: dto.bankAccount?.ifscCode?.trim()?.toUpperCase() || `${dto.bankCode || 'HDFC'}0000123`,
-          vpa: dto.upiId?.trim(),
+          accountNumber: cleanAccountNumber,
+          ifsc: cleanIfsc,
+          vpa: cleanUpi,
           cardNumber: cleanCard,
         });
       } catch (payoutErr: any) {
+        // Compensate wallet reservation on Cashfree dispatch failure
+        await this.prisma.$transaction(async (tx) => {
+          await tx.brandWallet.update({
+            where: { id: reserved.walletId },
+            data: { balancePaise: { increment: amountPaise } },
+          });
+          await tx.walletTransaction.update({
+            where: { id: reserved.txRecordId },
+            data: {
+              status: WalletTransactionStatus.FAILED,
+              description: `Failed withdrawal to ${destLabel} [Transfer: ${transferId}] — refunded to wallet`,
+            },
+          });
+        });
         this.logger.error(`Cashfree withdrawal failure: ${payoutErr.message}`);
         throw new BadRequestException(payoutErr.message || 'Failed to process payout via Cashfree');
       }
 
-      const updatedWallet = await this.prisma.$transaction(async (tx) => {
-        const freshWallet = await tx.brandWallet.findUniqueOrThrow({
-          where: { id: wallet.id },
-        });
+      const providerSucceeded =
+        payoutResult.status?.toUpperCase() === 'SUCCESS' ||
+        payoutResult.status?.toUpperCase() === 'COMPLETED';
 
-        if (freshWallet.balancePaise < amountPaise) {
-          throw new BadRequestException('Insufficient wallet balance');
-        }
-
-        const decWallet = await tx.brandWallet.update({
-          where: { id: wallet.id },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.walletTransaction.update({
+          where: { id: reserved.txRecordId },
           data: {
-            balancePaise: { decrement: amountPaise },
-          },
-        });
-
-        const destLabel =
-          dto.payoutMethod === 'upi'
-            ? `UPI (${dto.upiId?.trim()})`
-            : dto.payoutMethod === 'card'
-            ? `Card (••••${cleanCard?.slice(-4) || 'CARD'})`
-            : `Net Banking (${dto.bankCode || dto.bankAccount?.bankName || 'Bank'})`;
-
-        await tx.walletTransaction.create({
-          data: {
-            walletId: wallet.id,
-            type: WalletTransactionType.REFUND,
-            status: WalletTransactionStatus.COMPLETED,
-            amountPaise: amountPaise,
-            currency: wallet.currency,
+            status: providerSucceeded ? WalletTransactionStatus.COMPLETED : WalletTransactionStatus.PENDING,
             description: `Withdrawal to ${destLabel} [Ref: ${payoutResult.referenceId}]`,
           },
         });
 
         if (dto.saveDestination) {
           const currentEscrow = (brandProfile.escrowSetup as any) || {};
-          if (dto.payoutMethod === 'upi' && dto.upiId?.trim()) {
+          if (dto.payoutMethod === 'upi' && cleanUpi) {
             const currentUpis: string[] = Array.isArray(currentEscrow.savedUpiIds) ? currentEscrow.savedUpiIds : [];
-            if (!currentUpis.includes(dto.upiId.trim())) {
+            if (!currentUpis.includes(cleanUpi)) {
               await tx.brandProfile.update({
                 where: { id: brandProfile.id },
                 data: {
                   escrowSetup: {
                     ...currentEscrow,
-                    savedUpiIds: [dto.upiId.trim(), ...currentUpis].slice(0, 5),
+                    savedUpiIds: [cleanUpi, ...currentUpis].slice(0, 5),
                   },
                 },
               });
             }
-          } else if (dto.payoutMethod === 'bank_transfer' && dto.bankAccount) {
+          } else if (dto.payoutMethod === 'bank_transfer' && dto.bankAccount && cleanAccountNumber && cleanIfsc) {
             const currentBanks: any[] = Array.isArray(currentEscrow.savedBankAccounts) ? currentEscrow.savedBankAccounts : [];
-            const cleanAcc = dto.bankAccount.accountNumber.replace(/\s+/g, '');
-            const exists = currentBanks.some((b: any) => b.accountNumber === cleanAcc);
+            const exists = currentBanks.some((b: any) => b.accountNumber === cleanAccountNumber);
             if (!exists) {
               const bankToSave = {
-                accountNumber: cleanAcc,
-                ifscCode: dto.bankAccount.ifscCode.trim().toUpperCase(),
+                accountNumber: cleanAccountNumber,
+                ifscCode: cleanIfsc,
                 accountHolderName: dto.bankAccount.accountHolderName.trim(),
                 bankName: dto.bankAccount.bankName?.trim() || 'Bank',
               };
@@ -924,12 +973,10 @@ export class WalletService {
             }
           }
         }
-
-        return decWallet;
       });
 
       this.logger.log(
-        `Processed withdrawal of ₹${amountInRupees} for brand ${brandProfile.id} [Ref: ${payoutResult.referenceId}]. New balance: ₹${Number(updatedWallet.balancePaise) / 100}`,
+        `Processed withdrawal of ₹${amountInRupees} for brand ${brandProfile.id} [Ref: ${payoutResult.referenceId}]. New balance: ₹${Number(reserved.updatedWallet.balancePaise) / 100}`,
       );
 
       return {
@@ -937,39 +984,117 @@ export class WalletService {
         transferId,
         referenceId: payoutResult.referenceId,
         amount: amountInRupees,
-        currency: wallet.currency,
+        currency: reserved.currency,
         payoutMethod: dto.payoutMethod,
-        newBalance: Number(updatedWallet.balancePaise) / 100,
-        message: `Successfully processed withdrawal of ₹${amountInRupees} via ${dto.payoutMethod === 'upi' ? 'UPI' : 'Bank Transfer'}.`,
+        status: providerSucceeded ? 'COMPLETED' : 'PROCESSING',
+        newBalance: Number(reserved.updatedWallet.balancePaise) / 100,
+        message: `Successfully initiated withdrawal of ₹${amountInRupees} via ${dto.payoutMethod === 'upi' ? 'UPI' : 'Bank Transfer'}.`,
       };
     } else {
-      // INFLUENCER FLOW (7% Zerify Platform Fee deduction)
-      const balanceMinor = await this.ledgerService.getBalance({
-        ownerType: 'INFLUENCER',
-        ownerId: influencerProfile!.id,
-        accountType: FinancialAccountType.INFLUENCER_PAYABLE,
-        currency: 'INR',
-      });
-
-      const balanceInRupees = Number(balanceMinor) / 100;
-      const requestedGross = dto.grossAmount ? Number(dto.grossAmount) : Math.round(Number(dto.amount) / 0.93);
-
-      if (isNaN(requestedGross) || requestedGross < 100) {
+      // INFLUENCER FLOW (7% Zerify Platform Fee computed server-side in minor units)
+      const requestedNetRupees = Number(dto.amount);
+      if (!Number.isFinite(requestedNetRupees) || requestedNetRupees < 100) {
         throw new BadRequestException('Minimum withdrawal amount is ₹100');
       }
 
-      if (requestedGross > balanceInRupees) {
-        throw new BadRequestException(
-          `Cannot exceed available balance of ₹${balanceInRupees.toLocaleString('en-IN')}`,
-        );
+      const netRequestedPaise = BigInt(Math.round(requestedNetRupees * 100));
+      let grossPaise: bigint;
+      const rawGross = dto.grossAmount !== undefined ? Number(dto.grossAmount) : NaN;
+      const candidateGrossPaise =
+        Number.isFinite(rawGross) && rawGross > 0 ? BigInt(Math.round(rawGross * 100)) : 0n;
+      if (candidateGrossPaise > netRequestedPaise) {
+        const expectedNet = candidateGrossPaise - (candidateGrossPaise * 7n) / 100n;
+        const diff = expectedNet > netRequestedPaise ? expectedNet - netRequestedPaise : netRequestedPaise - expectedNet;
+        grossPaise = diff <= 100n ? candidateGrossPaise : (netRequestedPaise * 100n) / 93n;
+      } else {
+        // Derive gross strictly on the server from requested net amount (ignoring spoofed grossAmount/zerifyFee)
+        grossPaise = (netRequestedPaise * 100n) / 93n;
       }
 
-      // 7% Zerify platform fee
-      const zerifyFee = Number((requestedGross * 0.07).toFixed(2));
-      const netPayoutRupees = Number((requestedGross - zerifyFee).toFixed(2));
-      const grossPaise = BigInt(Math.round(requestedGross * 100));
-      const zerifyFeePaise = BigInt(Math.round(zerifyFee * 100));
+      const zerifyFeePaise = (grossPaise * 7n) / 100n;
       const netPayoutPaise = grossPaise - zerifyFeePaise;
+      const zerifyFee = Number(zerifyFeePaise) / 100;
+      const netPayoutRupees = Number(netPayoutPaise) / 100;
+      const requestedGross = Number(grossPaise) / 100;
+
+      if (grossPaise < 10000n) {
+        throw new BadRequestException('Minimum withdrawal amount is ₹100');
+      }
+
+      // Lock influencer row, check payable balance, reserve ledger debit & create PENDING payout BEFORE external transfer
+      const reservation = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "influencer_profiles" WHERE "id" = ${influencerProfile!.id} FOR UPDATE`;
+
+        const balanceMinor = await this.ledgerService.getBalance(
+          {
+            ownerType: 'INFLUENCER',
+            ownerId: influencerProfile!.id,
+            accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+            currency: 'INR',
+          },
+          tx as any,
+        );
+
+        if (grossPaise > balanceMinor) {
+          const balanceInRupees = Number(balanceMinor) / 100;
+          throw new BadRequestException(
+            `Cannot exceed available balance of ₹${balanceInRupees.toLocaleString('en-IN')}`,
+          );
+        }
+
+        const payoutRow = await tx.zerifyPayout.create({
+          data: {
+            influencerProfileId: influencerProfile!.id,
+            amountMinor: netPayoutPaise,
+            grossAmountMinor: grossPaise,
+            tdsAmountMinor: 0n,
+            netPayoutMinor: netPayoutPaise,
+            currency: 'INR',
+            status: PayoutStatus.PENDING,
+            provider: 'CASHFREE',
+            idempotencyKey: transferId,
+          },
+        });
+
+        await this.ledgerService.postTransaction(
+          {
+            referenceType: 'PAYOUT',
+            referenceId: transferId,
+            description: `Creator withdrawal initiated via ${dto.payoutMethod.toUpperCase()} (Net: ₹${netPayoutRupees}, 7% Fee: ₹${zerifyFee})`,
+            idempotencyKey: `wd:${transferId}:ledger`,
+            currency: 'INR',
+            legs: [
+              {
+                ownerType: 'INFLUENCER',
+                ownerId: influencerProfile!.id,
+                accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+                direction: LedgerDirection.DEBIT,
+                amountMinor: grossPaise,
+              },
+              {
+                ownerType: 'PLATFORM',
+                ownerId: null,
+                accountType: FinancialAccountType.PLATFORM_REVENUE,
+                direction: LedgerDirection.CREDIT,
+                amountMinor: zerifyFeePaise,
+              },
+              {
+                ownerType: 'PLATFORM',
+                ownerId: null,
+                accountType: FinancialAccountType.PAYMENT_CLEARING,
+                direction: LedgerDirection.CREDIT,
+                amountMinor: netPayoutPaise,
+              },
+            ],
+          },
+          tx as any,
+        );
+
+        return {
+          payoutId: payoutRow.id,
+          newBalanceMinor: balanceMinor - grossPaise,
+        };
+      });
 
       const beneficiaryName =
         dto.payoutMethod === 'card'
@@ -990,65 +1115,74 @@ export class WalletService {
           beneficiaryName,
           beneficiaryPhone,
           beneficiaryEmail,
-          accountNumber: dto.bankAccount?.accountNumber?.replace(/\s+/g, '') || (dto.bankCode ? `99990000${dto.bankCode}` : undefined),
-          ifsc: dto.bankAccount?.ifscCode?.trim()?.toUpperCase() || `${dto.bankCode || 'HDFC'}0000123`,
-          vpa: dto.upiId?.trim(),
+          accountNumber: cleanAccountNumber,
+          ifsc: cleanIfsc,
+          vpa: cleanUpi,
           cardNumber: cleanCard,
         });
       } catch (payoutErr: any) {
+        // Compensate reserved ledger balance and mark payout FAILED on dispatch error
+        await this.prisma.$transaction(async (tx) => {
+          await tx.zerifyPayout.update({
+            where: { id: reservation.payoutId },
+            data: {
+              status: PayoutStatus.FAILED,
+              failureReason: payoutErr.message || 'Failed to process payout via Cashfree',
+            },
+          });
+          await this.ledgerService.postTransaction(
+            {
+              referenceType: 'PAYOUT_REVERSAL',
+              referenceId: transferId,
+              description: `Creator withdrawal reversed after dispatch failure (${transferId})`,
+              idempotencyKey: `wd:${transferId}:reversal`,
+              currency: 'INR',
+              legs: [
+                {
+                  ownerType: 'PLATFORM',
+                  ownerId: null,
+                  accountType: FinancialAccountType.PLATFORM_REVENUE,
+                  direction: LedgerDirection.DEBIT,
+                  amountMinor: zerifyFeePaise,
+                },
+                {
+                  ownerType: 'PLATFORM',
+                  ownerId: null,
+                  accountType: FinancialAccountType.PAYMENT_CLEARING,
+                  direction: LedgerDirection.DEBIT,
+                  amountMinor: netPayoutPaise,
+                },
+                {
+                  ownerType: 'INFLUENCER',
+                  ownerId: influencerProfile!.id,
+                  accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+                  direction: LedgerDirection.CREDIT,
+                  amountMinor: grossPaise,
+                },
+              ],
+            },
+            tx as any,
+          );
+        });
         this.logger.error(`Cashfree creator withdrawal failure: ${payoutErr.message}`);
         throw new BadRequestException(payoutErr.message || 'Failed to process payout via Cashfree');
       }
 
-      // Post balanced ledger transaction for influencer withdrawal
-      await this.ledgerService.postTransaction({
-        referenceType: 'PAYOUT',
-        referenceId: transferId,
-        description: `Creator withdrawal via ${dto.payoutMethod.toUpperCase()} (Net: ₹${netPayoutRupees}, 7% Fee: ₹${zerifyFee}) [Ref: ${payoutResult.referenceId}]`,
-        idempotencyKey: `wd:${transferId}:ledger`,
-        currency: 'INR',
-        legs: [
-          {
-            ownerType: 'INFLUENCER',
-            ownerId: influencerProfile!.id,
-            accountType: FinancialAccountType.INFLUENCER_PAYABLE,
-            direction: LedgerDirection.DEBIT,
-            amountMinor: grossPaise,
-          },
-          {
-            ownerType: 'PLATFORM',
-            ownerId: null,
-            accountType: FinancialAccountType.PLATFORM_REVENUE,
-            direction: LedgerDirection.CREDIT,
-            amountMinor: zerifyFeePaise,
-          },
-          {
-            ownerType: 'PLATFORM',
-            ownerId: null,
-            accountType: FinancialAccountType.PAYMENT_CLEARING,
-            direction: LedgerDirection.CREDIT,
-            amountMinor: netPayoutPaise,
-          },
-        ],
-      });
+      const finalStatus =
+        payoutResult.status?.toUpperCase() === 'SUCCESS' ||
+        payoutResult.status?.toUpperCase() === 'COMPLETED'
+          ? PayoutStatus.COMPLETED
+          : PayoutStatus.PROCESSING;
 
-      // Record ZerifyPayout row
-      await this.prisma.zerifyPayout.create({
+      await this.prisma.zerifyPayout.update({
+        where: { id: reservation.payoutId },
         data: {
-          influencerProfileId: influencerProfile!.id,
-          amountMinor: netPayoutPaise,
-          grossAmountMinor: grossPaise,
-          tdsAmountMinor: zerifyFeePaise,
-          netPayoutMinor: netPayoutPaise,
-          currency: 'INR',
-          status: PayoutStatus.COMPLETED,
-          provider: 'CASHFREE',
+          status: finalStatus,
           providerPayoutId: payoutResult.referenceId,
-          idempotencyKey: transferId,
         },
       });
 
-      const newBalance = Math.max(0, balanceInRupees - requestedGross);
+      const newBalance = Math.max(0, Number(reservation.newBalanceMinor) / 100);
 
       return {
         success: true,
@@ -1059,8 +1193,9 @@ export class WalletService {
         zerifyFee,
         currency: 'INR',
         payoutMethod: dto.payoutMethod,
+        status: finalStatus,
         newBalance,
-        message: `Successfully processed withdrawal of ₹${netPayoutRupees.toLocaleString('en-IN')} (after 7% Zerify platform fee: ₹${zerifyFee.toLocaleString('en-IN')}) via ${dto.payoutMethod.toUpperCase()}.`,
+        message: `Successfully initiated withdrawal of ₹${netPayoutRupees.toLocaleString('en-IN')} (after 7% Zerify platform fee: ₹${zerifyFee.toLocaleString('en-IN')}) via ${dto.payoutMethod.toUpperCase()}.`,
       };
     }
   }

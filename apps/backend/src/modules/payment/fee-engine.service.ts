@@ -143,7 +143,9 @@ export class FeeEngine {
       );
     }
 
-    const platformNetRevenueMinor = totalFeeMinor - taxAmountMinor;
+    const platformNetRevenueMinor = plan.taxInclusive
+      ? totalFeeMinor - taxAmountMinor
+      : totalFeeMinor;
 
     const snapshot: Record<string, unknown> = {
       feePlanId: plan.id,

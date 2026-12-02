@@ -35,12 +35,11 @@ export class VipAccessService {
       if (existing) {
         return {
           success: true,
-          message: 'You are already registered on the VIP waitlist!',
-          data: existing,
+          message: 'Your VIP waitlist registration is confirmed!',
         };
       }
 
-      const vipAccess = await this.prisma.vipAccess.create({
+      await this.prisma.vipAccess.create({
         data: {
           email: cleanEmail,
           type: vipType,
@@ -49,15 +48,14 @@ export class VipAccessService {
 
       return {
         success: true,
-        message: 'Successfully joined the VIP waitlist!',
-        data: vipAccess,
+        message: 'Your VIP waitlist registration is confirmed!',
       };
     } catch (error) {
       // Catch duplicate constraint just in case of race condition
       if (error.code === 'P2002') {
         return {
           success: true,
-          message: 'You are already registered on the VIP waitlist!',
+          message: 'Your VIP waitlist registration is confirmed!',
         };
       }
       throw error;

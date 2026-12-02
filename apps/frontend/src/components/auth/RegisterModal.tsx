@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import RegisterProgressHeader from './subcomponents/RegisterProgressHeader';
@@ -81,7 +82,6 @@ export default function RegisterModal({
       const gName = params.get('googleName');
       if (gEmail) {
         setEmail(gEmail);
-        setEmailVerified(true);
       }
       if (gName) {
         setFullName(gName);
@@ -166,7 +166,6 @@ export default function RegisterModal({
           setFullName(res.googleProfile.name);
           setHandle(`@${res.googleProfile.name.toLowerCase().replace(/[^a-z0-9_]/g, '')}`);
         }
-        setEmailVerified(true);
         setStep(3);
       }
     } catch (err: any) {

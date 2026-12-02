@@ -76,7 +76,7 @@ export class BrandRepository {
   }
 
   async findAllForDiscovery() {
-    return this.prisma.brandProfile.findMany({
+    const brands = await this.prisma.brandProfile.findMany({
       include: {
         user: {
           select: {
@@ -92,6 +92,10 @@ export class BrandRepository {
       },
       orderBy: { updatedAt: 'desc' },
     });
+    return brands.map(({ escrowSetup, user, ...brand }) => ({
+      ...brand, user: { id: user.id, name: user.name, role: user.role },
+      escrowSetup: { escrowEnabled: (escrowSetup as any)?.escrowEnabled === true },
+    }));
   }
 
   async toggleSavedCreator(brandUserId: string, influencerId: string) {

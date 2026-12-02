@@ -4,6 +4,9 @@ const normalizedWsUrl = process.env.NEXT_PUBLIC_WS_URL || rawApiUrl.replace(/\/a
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Allow verification builds alongside the running development server/junction.
+  distDir: process.env.ZERIFY_NEXT_DIST_DIR || '.next',
+  outputFileTracingRoot: require('path').resolve(__dirname, '../..'),
   reactStrictMode: true,
   env: {
     NEXT_PUBLIC_API_URL: normalizedApiUrl,
@@ -41,11 +44,11 @@ const nextConfig = {
         ],
       },
       {
-        source: '/(zerify-hero.png|favicon.ico)',
+        source: '/:asset((?!_next/|api/).*\\.(?:png|jpg|jpeg|webp|svg|ico|gif|woff|woff2|ttf|json|lottie))',
         headers: [
           {
             key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
+            value: 'public, max-age=3600, must-revalidate',
           },
         ],
       },

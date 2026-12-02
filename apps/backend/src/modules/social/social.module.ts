@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { PrismaModule } from '../../database/prisma.module';
+import { jwtOptions } from '../auth/jwt.config';
 import { SocialController } from './social.controller';
 import { SocialService } from './social.service';
 import { SocialRepository } from './social.repository';
@@ -16,7 +18,15 @@ import {
 } from './providers';
 
 @Module({
-  imports: [PrismaModule, ConfigModule],
+  imports: [
+    PrismaModule,
+    ConfigModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: jwtOptions,
+    }),
+  ],
   controllers: [SocialController],
   providers: [
     SocialService,

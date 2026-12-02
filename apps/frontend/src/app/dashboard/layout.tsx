@@ -14,6 +14,11 @@ import { getRoutePath, getActiveRouteFromPathname } from '@/utils/dashboardRoute
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const {
     user,
@@ -48,7 +53,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (loading) {
+  if (!mounted || loading) {
     return (
       <div className="h-screen w-screen bg-[#07090E] dark:bg-[#07090E] light:bg-slate-50 flex flex-col items-center justify-center text-white">
         <LottieLoader size={220} message="Loading Zerify Dashboard..." />
@@ -161,19 +166,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <MessagingProvider>
-        <DashboardProvider>
+      <DashboardProvider>
+        <MessagingProvider>
           <Suspense
             fallback={
-              <div className="h-screen w-screen bg-[#07090E] flex flex-col items-center justify-center text-white">
+              <div className="h-screen w-screen bg-[#07090E] dark:bg-[#07090E] light:bg-slate-50 flex flex-col items-center justify-center text-white">
                 <LottieLoader size={220} message="Loading Zerify Dashboard..." />
               </div>
             }
           >
             <DashboardShell>{children}</DashboardShell>
           </Suspense>
-        </DashboardProvider>
-      </MessagingProvider>
+        </MessagingProvider>
+      </DashboardProvider>
     </ThemeProvider>
   );
 }

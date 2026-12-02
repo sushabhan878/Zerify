@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Body, Query, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import * as jwt from 'jsonwebtoken';
+import { UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrencyService } from './currency.service';
 import { ConvertCurrencyDto } from './dto/convert-currency.dto';
 import { UpdateCurrencyPreferenceDto } from './dto/update-currency.dto';
@@ -10,22 +11,8 @@ import { UpdateCurrencyPreferenceDto } from './dto/update-currency.dto';
 export class CurrencyController {
   constructor(private readonly currencyService: CurrencyService) {}
 
-  private extractUserId(req: any): string | undefined {
-    if (req.user?.id) return req.user.id;
-    if (req.user?.sub) return req.user.sub;
-
-    const authHeader = req.headers?.authorization || req.headers?.Authorization;
-    if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const secret = process.env.JWT_SECRET || 'zerify-dev-secret-key-super-secure';
-        const decoded: any = jwt.verify(token, secret);
-        return decoded?.sub || decoded?.id;
-      } catch (e) {
-        // Token decode failed
-      }
-    }
-    return undefined;
+  private extractUserId(req: any): string {
+    return req.user.id;
   }
 
   @Get('currencies')
@@ -49,6 +36,7 @@ export class CurrencyController {
     return this.currencyService.convert(dto.amount, dto.from, dto.to);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('me/preferences/currency')
   @ApiOperation({ summary: 'Get user currency preference (PRD §24)' })
   @ApiResponse({ status: 200, description: 'User currency preference retrieved.' })
@@ -57,6 +45,7 @@ export class CurrencyController {
     return this.currencyService.getUserCurrencyPreference(userId || '');
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch('me/preferences/currency')
   @ApiOperation({ summary: 'Update user currency preference (PRD §24)' })
   @ApiResponse({ status: 200, description: 'User currency preference updated.' })

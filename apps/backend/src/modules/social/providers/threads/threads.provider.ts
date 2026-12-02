@@ -114,36 +114,11 @@ export class ThreadsProvider implements ISocialProvider {
     const clientId = this.getClientId();
     const clientSecret = this.getClientSecret();
 
-    // Development Mock Fallback if credentials are unconfigured or code is mock
-    if ((!clientId || !clientSecret) || code.startsWith('mock_') || code === 'dev_threads_code') {
-      this.logger.warn(
-        'THREADS_CLIENT_ID or THREADS_CLIENT_SECRET not configured or mock code received. Generating simulated Threads profile for local development.',
-      );
-      const mockId = `th_${Math.floor(100000000 + Math.random() * 900000000)}`;
-      return [
-        {
-          platform: SocialPlatform.THREADS,
-          platformUserId: mockId,
-          username: 'threads_creator',
-          displayName: 'Threads Creator',
-          avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&h=200&fit=crop&crop=face',
-          followerCount: 24500,
-          profileUrl: 'https://threads.net/@threads_creator',
-          accessToken: `th_mock_access_token_${Date.now()}`,
-          refreshToken: `th_mock_refresh_token_${Date.now()}`,
-          expiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days
-          rawData: {
-            id: mockId,
-            username: 'threads_creator',
-            name: 'Threads Creator',
-            threads_profile_picture_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&h=200&fit=crop&crop=face',
-            threads_biography: 'Creator, storyteller & digital enthusiast 🧵',
-            followersCount: 24500,
-            followingCount: 380,
-            postCount: 142,
-          },
-        },
-      ];
+    if (!clientId || !clientSecret) {
+      throw new BadRequestException('Threads connection is not configured.');
+    }
+    if (code.startsWith('mock_') || code === 'dev_threads_code') {
+      throw new BadRequestException('A valid Threads authorization code is required.');
     }
 
     try {

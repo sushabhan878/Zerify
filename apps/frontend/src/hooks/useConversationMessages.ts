@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageItem, MessagingService } from '@/services/messaging.service';
+import { readMessageCache, writeMessageCache, forgetMessageCache } from '@/lib/message-cache';
 
 export function newClientMessageId(): string {
   return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -48,7 +49,7 @@ export function useConversationMessages(conversationId: string | null): UseConve
   useEffect(() => {
     activeId.current = conversationId;
     cursor.current = null;
-    setMessages([]);
+    setMessages(conversationId ? readMessageCache(conversationId) : []);
     setHasMore(false);
 
     if (!conversationId) return;
@@ -59,11 +60,12 @@ export function useConversationMessages(conversationId: string | null): UseConve
     MessagingService.getMessages(conversationId)
       .then((page) => {
         if (cancelled || activeId.current !== conversationId) return;
-        setMessages(page.items);
+        setMessages(previous => mergeMessages(page.items, previous.filter(message => message.conversationId === conversationId && message.sequenceNumber > (page.items.at(-1)?.sequenceNumber ?? 0))));
         cursor.current = typeof page.nextCursor === 'number' ? page.nextCursor : null;
         setHasMore(page.hasMore);
       })
       .catch(() => {
+        forgetMessageCache(conversationId);
         if (!cancelled) setMessages([]);
       })
       .finally(() => {
@@ -74,6 +76,10 @@ export function useConversationMessages(conversationId: string | null): UseConve
       cancelled = true;
     };
   }, [conversationId]);
+
+  useEffect(() => {
+    if (conversationId) writeMessageCache(conversationId, messages);
+  }, [conversationId, messages]);
 
   const loadOlder = useCallback(async () => {
     if (!conversationId || !hasMore || cursor.current == null || loadingOlder) return;
@@ -133,19 +139,37 @@ export function useConversationMessages(conversationId: string | null): UseConve
     );
   }, []);
 
-  const highestSequence = messages.reduce((max, m) => Math.max(max, m.sequenceNumber || 0), 0);
+  const highestSequence = messages.reduce(
+    (max, m) => (m.id.startsWith('temp_') ? max : Math.max(max, m.sequenceNumber || 0)),
+    0,
+  );
 
-  return {
-    messages,
-    loading,
-    loadingOlder,
-    hasMore,
-    highestSequence,
-    loadOlder,
-    applyIncoming,
-    addOptimistic,
-    ackOptimistic,
-    failOptimistic,
-    markAllRead,
-  };
+  return useMemo(
+    () => ({
+      messages,
+      loading,
+      loadingOlder,
+      hasMore,
+      highestSequence,
+      loadOlder,
+      applyIncoming,
+      addOptimistic,
+      ackOptimistic,
+      failOptimistic,
+      markAllRead,
+    }),
+    [
+      messages,
+      loading,
+      loadingOlder,
+      hasMore,
+      highestSequence,
+      loadOlder,
+      applyIncoming,
+      addOptimistic,
+      ackOptimistic,
+      failOptimistic,
+      markAllRead,
+    ],
+  );
 }
