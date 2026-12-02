@@ -1,0 +1,52 @@
+name: Zerify Discord
+
+on:
+  workflow_run:
+    workflows: [Zerify CI]
+    types: [completed]
+  deployment_status:
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Send Discord notification
+    if: >-
+      ${{
+        (github.event_name == 'workflow_run' &&
+          ((github.event.workflow_run.event == 'pull_request' &&
+            contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)) ||
+           (github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_repository.full_name == github.repository &&
+            github.event.workflow_run.head_branch == 'main' &&
+            contains(fromJSON('["success","failure","timed_out"]'), github.event.workflow_run.conclusion)))) ||
+        (github.event_name == 'deployment_status' &&
+          github.event.deployment.creator.login == 'vercel[bot]' &&
+          startsWith(github.event.deployment.environment, 'Production – ') &&
+          contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state))
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+
+    steps:
+      - name: Post result to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        shell: bash
+        run: |
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "::notice::Configure DISCORD_WEBHOOK_URL to deliver notifications."
+            exit 0
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            message=$(jq -r '.workflow_run | "Zerify CI: \(.conclusion) for \(.head_branch) (\(.head_sha[:7])). \(.html_url)"' "$GITHUB_EVENT_PATH")
+          else
+            message=$(jq -r '"Zerify deployment: \(.deployment_status.state) for \(.deployment.environment) (\(.deployment.sha[:7])). \(.deployment_status.target_url // "")"' "$GITHUB_EVENT_PATH")
+          fi
+
+          jq -n --arg message "$message" \
+            '{content: $message, allowed_mentions: {parse: []}}' |
+            curl --fail --silent --show-error --max-time 15 \
+              -H 'Content-Type: application/json' --data-binary @- \
+              "${DISCORD_WEBHOOK_URL}?wait=true" >/dev/null
