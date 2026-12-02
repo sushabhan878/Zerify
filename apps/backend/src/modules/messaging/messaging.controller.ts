@@ -154,10 +154,11 @@ export class MessagingController {
   @ApiOperation({ summary: 'Confirm an upload and publish the file message' })
   async completeUpload(
     @Req() req: any,
+    @Param('conversationId') conversationId: string,
     @Param('attachmentId') attachmentId: string,
     @Body() dto: CompleteUploadDto,
   ) {
-    return this.attachmentService.completeUpload(req.user.id, attachmentId, dto);
+    return this.attachmentService.completeUpload(req.user.id, attachmentId, dto, conversationId);
   }
 
   @Get('attachments/:attachmentId/download-url')

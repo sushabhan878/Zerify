@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { CreatorItem } from '../CreatorCard';
 
@@ -75,7 +75,7 @@ export default function ProfileGallery({ creator }: ProfileGalleryProps) {
     ...DEFAULT_GALLERY_ITEMS,
   ];
 
-  const updateScrollState = () => {
+  const updateScrollState = useCallback(() => {
     if (scrollRef.current) {
       const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
       setCanScrollLeft(scrollLeft > 10);
@@ -86,7 +86,7 @@ export default function ProfileGallery({ creator }: ProfileGalleryProps) {
       const index = Math.round(scrollLeft / approxItemWidth);
       setActiveIndex(Math.min(mediaItems.length - 1, Math.max(0, index)));
     }
-  };
+  }, [mediaItems.length]);
 
   useEffect(() => {
     updateScrollState();
@@ -101,7 +101,7 @@ export default function ProfileGallery({ creator }: ProfileGalleryProps) {
       }
       window.removeEventListener('resize', updateScrollState);
     };
-  }, [mediaItems.length]);
+  }, [updateScrollState]);
 
   const handleScroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {

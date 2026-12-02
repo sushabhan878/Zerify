@@ -155,7 +155,7 @@ export class ParticipantService {
         const brand = participant.campaign.brandProfile;
         const brandName = (brand as any).user?.name || brand.companyName || 'Brand Partner';
         const contactLead = (brand as any).user?.name || 'Brand Partnerships Lead';
-        const campaignRecord = `${participant.campaign.title || 'Completed Campaign'} ($${(participant.agreedAmount || 0).toLocaleString('en-US')})`;
+        const campaignRecord = participant.campaign.title || 'Completed Campaign';
 
         const existing = await (this.prisma as any).influencerBrandPartner.findUnique({
           where: {
@@ -168,7 +168,7 @@ export class ParticipantService {
 
         if (existing) {
           const newDeals = existing.totalDeals + 1;
-          const newPaid = (existing.totalPaid || 0) + (participant.agreedAmount || 0);
+          const newPaid = existing.totalPaid || 0;
           const pastList = Array.isArray(existing.pastCampaignsList)
             ? [...existing.pastCampaignsList, campaignRecord]
             : [campaignRecord];
@@ -192,7 +192,7 @@ export class ParticipantService {
               influencerProfileId: participant.influencerProfileId,
               brandProfileId: participant.campaign.brandProfileId,
               totalDeals: 1,
-              totalPaid: participant.agreedAmount || 0,
+              totalPaid: 0,
               lastWorked: new Date(),
               pastCampaignsList: [campaignRecord],
               relationshipTag: 'COMPLETED',
@@ -219,6 +219,13 @@ export class ParticipantService {
     const isBrand = participant.campaign.brandProfile.userId === userId;
     if (!isBrand) {
       throw new ForbiddenException('Only the campaign owner can cancel participant collaboration');
+    }
+
+    if (participant.status === ParticipantStatus.PARTICIPANT_COMPLETED) {
+      throw new BadRequestException('Cannot cancel an already completed collaboration');
+    }
+    if (participant.status === ParticipantStatus.PARTICIPANT_CANCELLED) {
+      throw new BadRequestException('Collaboration has already been cancelled');
     }
 
     return this.repository.updateParticipantStatus(

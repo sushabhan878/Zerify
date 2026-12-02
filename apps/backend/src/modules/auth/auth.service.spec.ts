@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { ConflictException, BadRequestException } from '@nestjs/common';
 import { MailService } from '../mail/mail.service';
+import { ConfigService } from '@nestjs/config';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -42,6 +43,7 @@ describe('AuthService', () => {
         { provide: AuthRepository, useValue: authRepository },
         { provide: JwtService, useValue: jwtService },
         { provide: MailService, useValue: mailService },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
       ],
     }).compile();
 

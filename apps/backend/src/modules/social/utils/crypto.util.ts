@@ -6,8 +6,8 @@ const IV_LENGTH = 16;
 function getSecretKey(): Buffer {
   const secret =
     process.env.SOCIAL_ENCRYPTION_SECRET ||
-    process.env.JWT_SECRET ||
-    'zerify-social-encryption-secret-default-key-32b';
+    process.env.JWT_SECRET;
+  if (!secret?.trim()) throw new Error('SOCIAL_ENCRYPTION_SECRET or JWT_SECRET must be configured');
   return crypto.createHash('sha256').update(secret).digest();
 }
 
@@ -42,8 +42,11 @@ export function decryptToken(encryptedText: string): string {
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
   const encrypted = Buffer.from(encryptedHex, 'hex');
+  if (iv.length !== IV_LENGTH || authTag.length !== 16) {
+    throw new Error('Invalid encrypted token parameters');
+  }
 
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 });
   decipher.setAuthTag(authTag);
 
   const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);

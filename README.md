@@ -71,8 +71,8 @@ Zerify/
 ### Prerequisites
 
 Ensure you have the following installed:
-- **Node.js**: `v18.x` or higher
-- **npm**: `v9.x` or higher
+- **Node.js**: `20.19.x` or `22+`
+- **npm**: `v10.x` or higher (workspace pins npm 11.17.0)
 - **PostgreSQL Database**: Neon PostgreSQL URL (`postgresql://...`)
 
 ---

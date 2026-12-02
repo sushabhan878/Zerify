@@ -224,6 +224,7 @@ export class LedgerService {
       totalAmountMinor: bigint;
       influencerPayableMinor: bigint;
       platformFeeMinor: bigint;
+      platformRevenueMinor?: bigint;
       taxAmountMinor?: bigint;
       idempotencyKey: string;
       currency?: string;
@@ -252,7 +253,8 @@ export class LedgerService {
 
     // Revenue and tax are separate accounts: the tax portion is held for the
     // authority and is not Zerify's to spend (§47).
-    const platformRevenueMinor = params.platformFeeMinor - (params.taxAmountMinor ?? 0n);
+    const platformRevenueMinor =
+      params.platformRevenueMinor ?? params.platformFeeMinor - (params.taxAmountMinor ?? 0n);
     if (platformRevenueMinor > 0n) {
       legs.push({
         ownerType: 'PLATFORM',
@@ -324,6 +326,124 @@ export class LedgerService {
             amountMinor: params.amountMinor,
           },
         ],
+      },
+      client,
+    );
+  }
+
+  /**
+   * Reserves BOTH net payout and TDS from INFLUENCER_PAYABLE on payout creation
+   * so tax money cannot be withdrawn a second time.
+   */
+  async recordPayoutInitiated(
+    params: {
+      payoutId: string;
+      influencerProfileId: string;
+      campaignId?: string | null;
+      netAmountMinor: bigint;
+      tdsAmountMinor: bigint;
+      currency?: string;
+    },
+    client?: PrismaLike,
+  ) {
+    const grossMinor = params.netAmountMinor + params.tdsAmountMinor;
+    if (grossMinor <= 0n) return;
+
+    const legs: LedgerLeg[] = [
+      {
+        ownerType: 'INFLUENCER',
+        ownerId: params.influencerProfileId,
+        accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+        direction: LedgerDirection.DEBIT,
+        amountMinor: grossMinor,
+      },
+    ];
+
+    if (params.netAmountMinor > 0n) {
+      legs.push({
+        ownerType: 'PLATFORM',
+        ownerId: null,
+        accountType: FinancialAccountType.PAYMENT_CLEARING,
+        direction: LedgerDirection.CREDIT,
+        amountMinor: params.netAmountMinor,
+      });
+    }
+
+    if (params.tdsAmountMinor > 0n) {
+      legs.push({
+        ownerType: 'PLATFORM',
+        ownerId: null,
+        accountType: FinancialAccountType.TAX_PAYABLE,
+        direction: LedgerDirection.CREDIT,
+        amountMinor: params.tdsAmountMinor,
+      });
+    }
+
+    return this.postTransaction(
+      {
+        referenceType: 'PAYOUT',
+        referenceId: params.payoutId,
+        description: 'Influencer payout initiated (with TDS reserve)',
+        idempotencyKey: `payout:${params.payoutId}:initiated`,
+        currency: params.currency,
+        legs,
+      },
+      client,
+    );
+  }
+
+  /** Reverses a failed payout hold (net + TDS) back to INFLUENCER_PAYABLE. */
+  async recordPayoutFailed(
+    params: {
+      payoutId: string;
+      influencerProfileId: string;
+      netAmountMinor: bigint;
+      tdsAmountMinor: bigint;
+      currency?: string;
+    },
+    client?: PrismaLike,
+  ) {
+    const grossMinor = params.netAmountMinor + params.tdsAmountMinor;
+    if (grossMinor <= 0n) return;
+
+    const legs: LedgerLeg[] = [
+      {
+        ownerType: 'INFLUENCER',
+        ownerId: params.influencerProfileId,
+        accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+        direction: LedgerDirection.CREDIT,
+        amountMinor: grossMinor,
+      },
+    ];
+
+    if (params.netAmountMinor > 0n) {
+      legs.push({
+        ownerType: 'PLATFORM',
+        ownerId: null,
+        accountType: FinancialAccountType.PAYMENT_CLEARING,
+        direction: LedgerDirection.DEBIT,
+        amountMinor: params.netAmountMinor,
+      });
+    }
+
+    if (params.tdsAmountMinor > 0n) {
+      legs.push({
+        ownerType: 'PLATFORM',
+        ownerId: null,
+        accountType: FinancialAccountType.TAX_PAYABLE,
+        direction: LedgerDirection.DEBIT,
+        amountMinor: params.tdsAmountMinor,
+      });
+    }
+
+    return this.postTransaction(
+      {
+        referenceType: 'PAYOUT',
+        referenceId: params.payoutId,
+        description: 'Failed payout reversal',
+        idempotencyKey: `payout:${params.payoutId}:reversal`,
+        currency: params.currency,
+        legs,
       },
       client,
     );

@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import { mapActiveCampaign } from '../campaign-execution/mapActiveCampaign';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Megaphone, Search, Compass, AlertCircle, Star } from 'lucide-react';
@@ -67,6 +69,8 @@ export default function ActiveCampaignsSection({ onNavigate }: ActiveCampaignsSe
       setIsRefreshing(false);
     }
   }, [userCurrency, rates]);
+
+  useReadRefresh('campaigns', () => loadData());
 
   useEffect(() => {
     loadData();

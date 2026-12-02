@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle, Download, Loader2, RefreshCw } from 'lucide-react';
-import { BrandOverviewData, BrandOverviewService } from '@/services/brand-overview.service';
+import { BrandOverviewData } from '@/services/brand-overview.service';
+import { useApiQuery } from '@/hooks/useApiQuery';
 import OverviewKpiGrid from './overview/OverviewKpiGrid';
 import CampaignPerformanceTrend from './overview/CampaignPerformanceTrend';
 import RecentActivityFeed from './overview/RecentActivityFeed';
@@ -18,39 +19,10 @@ interface BrandOverviewSectionProps {
 const controlClass = 'px-3.5 py-2 rounded-xl bg-slate-950/60 light:bg-white border border-white/10 light:border-slate-200 text-xs font-semibold text-slate-300 light:text-slate-700 hover:text-white light:hover:text-slate-900 hover:border-purple-500/40 light:hover:border-purple-300 light:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 disabled:opacity-50 transition-all';
 
 export default function BrandOverviewSection({ onNavigate }: BrandOverviewSectionProps) {
-  const [data, setData] = useState<BrandOverviewData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { data, isLoading, isFetching, error: queryError, refetch } = useApiQuery<BrandOverviewData>('/brand/analytics/overview');
+  const error = queryError ? 'Could not refresh overview data. Please try again.' : '';
   const [campaignId, setCampaignId] = useState('all');
-  const mounted = useRef(false);
-  const loading = useRef(false);
-
-  const load = useCallback(async () => {
-    if (loading.current) return;
-    loading.current = true;
-    setIsLoading(true);
-    setError('');
-    try {
-      const result = await BrandOverviewService.getOverview();
-      if (mounted.current) setData(result);
-    } catch {
-      if (mounted.current) setError('Could not refresh overview data. Please try again.');
-    } finally {
-      loading.current = false;
-      if (mounted.current) setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    const onFocus = () => { void load(); };
-    window.addEventListener('focus', onFocus);
-    return () => {
-      mounted.current = false;
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [load]);
+  const load = () => refetch();
 
   const campaigns = useMemo(() => (data?.campaigns ?? []).filter((c) => campaignId === 'all' || c.id === campaignId), [data, campaignId]);
 
@@ -81,12 +53,12 @@ export default function BrandOverviewSection({ onNavigate }: BrandOverviewSectio
             value={campaignId}
             onChange={setCampaignId}
             campaigns={data?.campaigns ?? []}
-            disabled={isLoading}
+            disabled={isFetching}
           />
           <span className="text-xs text-slate-400 light:text-slate-600 font-medium">All-time totals</span>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={() => void load()} disabled={isLoading} className={controlClass + ' flex items-center gap-2'}>
+          <button type="button" onClick={() => void load()} disabled={isFetching} className={controlClass + ' flex items-center gap-2'}>
             {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400 light:text-purple-600" /> : <RefreshCw className="w-3.5 h-3.5 text-purple-400 light:text-purple-600" />}
             {isLoading ? 'Syncing records…' : 'Refresh'}
           </button>

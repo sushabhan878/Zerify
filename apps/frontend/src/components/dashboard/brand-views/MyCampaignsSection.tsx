@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Megaphone, AlertCircle, RefreshCw } from 'lucide-react';
@@ -31,6 +33,8 @@ export default function MyCampaignsSection({ initialCampaignId }: { initialCampa
       setIsLoading(false);
     }
   };
+
+  useReadRefresh('campaigns', () => loadCampaigns());
 
   useEffect(() => {
     loadCampaigns();

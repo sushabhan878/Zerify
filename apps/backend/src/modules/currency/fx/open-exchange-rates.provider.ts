@@ -26,7 +26,6 @@ export class OpenExchangeRatesProvider implements FXProvider {
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
-      clearTimeout(timeout);
 
       if (!res.ok) {
         throw new Error(`OpenExchangeRates error ${res.status}: ${res.statusText}`);
@@ -40,9 +39,10 @@ export class OpenExchangeRatesProvider implements FXProvider {
         provider: this.name,
       };
     } catch (err: any) {
-      clearTimeout(timeout);
       this.logger.warn(`OpenExchangeRates request failed: ${err.message}`);
       throw err;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 }

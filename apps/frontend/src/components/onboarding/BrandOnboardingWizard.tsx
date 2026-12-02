@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Building2, Target, ShoppingBag, Users, CreditCard, Sparkles, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
@@ -31,7 +33,7 @@ export default function BrandOnboardingWizard() {
         const data = await res.json();
         setProfileData(data);
         try {
-          localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(data));
+          writeProfileCache('brand', JSON.stringify(data));
         } catch (e) {}
       }
     } catch (e) {
@@ -42,7 +44,7 @@ export default function BrandOnboardingWizard() {
   };
 
   useEffect(() => {
-    const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_brand_profile_cache') : null;
+    const cached = typeof window !== 'undefined' ? readProfileCache('brand') : null;
     let hasCache = false;
     if (cached) {
       try {

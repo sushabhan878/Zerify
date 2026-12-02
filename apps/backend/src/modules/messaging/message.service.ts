@@ -44,7 +44,7 @@ export class MessageService {
       throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
     }
 
-    const content = (dto.content ?? '').trim();
+    const content = typeof dto.content === 'string' ? dto.content.trim() : '';
     if (!content && !dto.attachmentId) {
       throw new BadRequestException(MESSAGING_ERRORS.MESSAGE_EMPTY);
     }
@@ -61,7 +61,7 @@ export class MessageService {
       if (attachment.uploaderId !== senderId) {
         throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
       }
-      if (attachment.status !== AttachmentStatus.AVAILABLE) {
+      if (attachment.status !== AttachmentStatus.AVAILABLE || attachment.messageId) {
         throw new BadRequestException(MESSAGING_ERRORS.ATTACHMENT_NOT_AVAILABLE);
       }
       type = attachment.mimeType.startsWith('image/') ? MessageType.IMAGE : MessageType.FILE;
@@ -154,6 +154,13 @@ export class MessageService {
       throw new ForbiddenException(MESSAGING_ERRORS.CONVERSATION_ACCESS_DENIED);
     }
 
+    if (lastReadMessageId) {
+      const targetMsg = await this.repository.findMessageById(lastReadMessageId);
+      if (!targetMsg || targetMsg.conversationId !== conversationId) {
+        throw new NotFoundException(MESSAGING_ERRORS.CONVERSATION_NOT_FOUND);
+      }
+    }
+
     const updated = await this.repository.markRead(conversationId, userId, lastReadMessageId);
 
     // Let the other side render read ticks.
@@ -228,13 +235,13 @@ export class MessageService {
       id: message.id,
       conversationId: message.conversationId,
       senderId: message.senderId,
-      sender: message.sender
-        ? {
-            id: message.sender.id,
-            name: message.sender.name ?? message.sender.email?.split('@')[0] ?? 'Zerify User',
-            role: message.sender.role,
-          }
-        : null,
+          sender: message.sender
+            ? {
+                id: message.sender.id,
+                name: message.sender.name ?? 'Zerify User',
+                role: message.sender.role,
+              }
+            : null,
       type: message.type,
       content: message.content,
       metadata: (message.metadata ?? null) as unknown,

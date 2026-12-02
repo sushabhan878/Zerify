@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { DollarSign, Search, Download, CreditCard, Loader2 } from 'lucide-react';
 import LottieLoader from '@/components/ui/LottieLoader';
@@ -13,7 +14,7 @@ import DisputesListCard from '../payment-views/DisputesListCard';
 import PaymentUnderConstructionNotice from '../payment-views/PaymentUnderConstructionNotice';
 
 export default function PaymentsSection() {
-  const { currency, format } = useCurrency();
+  const { currency, format, convert } = useCurrency();
   const [activeTab, setActiveTab] = useState<'ALL' | 'COMPLETED' | 'PENDING_APPROVAL' | 'DISPUTES'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -46,8 +47,7 @@ export default function PaymentsSection() {
         const bData = await bRes.json();
         setBeneficiary(bData);
       } else {
-        const cached = localStorage.getItem('zerify_beneficiary_details');
-        if (cached) setBeneficiary(JSON.parse(cached));
+        setBeneficiary(null);
       }
 
       // 2. Fetch payable balance
@@ -92,8 +92,6 @@ export default function PaymentsSection() {
       setPayouts([]);
       setLifetimeEarnings(0);
       setInEscrow(0);
-      const cached = localStorage.getItem('zerify_beneficiary_details');
-      if (cached) setBeneficiary(JSON.parse(cached));
     } finally {
       setIsLoading(false);
     }
@@ -112,9 +110,10 @@ export default function PaymentsSection() {
     } catch (e) {}
   }, []);
 
-  const transactions: TransactionItem[] = payouts.map((t: any) => {
+  const transactions: (TransactionItem & { rawId?: string })[] = payouts.map((t: any) => {
     const rawAmt = Number(t.amount) || 0;
     return {
+      rawId: t.paymentId || t.id,
       id: t.id ? (t.id.startsWith('TX-') ? t.id : `TX-${t.id.slice(0, 8).toUpperCase()}`) : 'TX-UNKNOWN',
       brand: t.brandName || (t.campaignTitle ? `Campaign: ${t.campaignTitle}` : 'Brand Partner'),
       campaign: t.campaignTitle || (t.campaignId ? `Campaign #${t.campaignId.slice(0, 8)}` : 'Campaign Payout'),
@@ -127,9 +126,9 @@ export default function PaymentsSection() {
     };
   });
 
-  const availableBalanceStr = format(currency === 'INR' ? availableBalance : availableBalance / 83.5, { showDecimals: true });
-  const inEscrowStr = format(currency === 'INR' ? inEscrow : inEscrow / 83.5, { showDecimals: true });
-  const lifetimeEarningsStr = format(currency === 'INR' ? lifetimeEarnings : lifetimeEarnings / 83.5, { showDecimals: true });
+  const availableBalanceStr = format(convert(availableBalance, 'INR'), { showDecimals: true });
+  const inEscrowStr = format(convert(inEscrow, 'INR'), { showDecimals: true });
+  const lifetimeEarningsStr = format(convert(lifetimeEarnings, 'INR'), { showDecimals: true });
 
   const handleOpenDispute = (paymentId: string, campaignTitle: string) => {
     setSelectedDisputePayment({ id: paymentId, title: campaignTitle });
@@ -237,7 +236,7 @@ export default function PaymentsSection() {
 
         {activeTab === 'DISPUTES' ? (
           <DisputesListCard
-            onRaiseNewDispute={() => handleOpenDispute(transactions[0]?.id || 'TX-88105', 'Campaign Escrow')}
+            onRaiseNewDispute={() => handleOpenDispute(transactions[0]?.rawId || transactions[0]?.id || '', 'Campaign Escrow')}
           />
         ) : (
           <div className="space-y-3">
@@ -280,7 +279,7 @@ export default function PaymentsSection() {
                   key={tx.id}
                   tx={tx}
                   onDownloadInvoice={(id) => alert(`Downloading invoice for ${id}...`)}
-                  onRaiseDispute={handleOpenDispute}
+                  onRaiseDispute={(_id, title) => handleOpenDispute(tx.rawId || tx.id, title)}
                 />
               ))
             )}
@@ -303,7 +302,6 @@ export default function PaymentsSection() {
         availableAmount={availableBalance}
         isCredentialsLinked={!!beneficiary}
         onClaimSuccess={() => {
-          setAvailableBalance(0);
           fetchPayoutData();
         }}
       />
@@ -311,7 +309,7 @@ export default function PaymentsSection() {
       <RaiseDisputeModal
         isOpen={isDisputeModalOpen}
         onClose={() => setIsDisputeOpen(false)}
-        paymentId={selectedDisputePayment?.id || 'TX-88105'}
+        paymentId={selectedDisputePayment?.id || ''}
         campaignTitle={selectedDisputePayment?.title}
         onDisputed={() => {
           setActiveTab('DISPUTES');

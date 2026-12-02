@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
 } from '@nestjs/common';
@@ -112,19 +113,35 @@ export class BillingService {
     });
 
     if (!profile) {
-      profile = await this.prisma.billingProfile.create({
-        data: {
-          ownerType: userRole.ownerType,
-          brandProfileId: userRole.brandProfileId,
-          influencerProfileId: userRole.influencerProfileId,
-          legalName: userRole.defaultName,
-          countryCode: 'IN',
-          isDefault: true,
-        },
-        include: {
-          gstRegistrations: true,
-        },
-      });
+      try {
+        profile = await this.prisma.billingProfile.create({
+          data: {
+            ownerType: userRole.ownerType,
+            brandProfileId: userRole.brandProfileId,
+            influencerProfileId: userRole.influencerProfileId,
+            legalName: userRole.defaultName,
+            countryCode: 'IN',
+            isDefault: true,
+          },
+          include: {
+            gstRegistrations: true,
+          },
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          profile = await this.prisma.billingProfile.findFirst({
+            where: userRole.ownerType === BillingProfileOwnerType.BRAND
+              ? { brandProfileId: userRole.brandProfileId }
+              : { influencerProfileId: userRole.influencerProfileId },
+            include: {
+              gstRegistrations: {
+                orderBy: { createdAt: 'desc' },
+              },
+            },
+          });
+        }
+        if (!profile) throw err;
+      }
     }
 
     return profile;
@@ -281,17 +298,14 @@ export class BillingService {
       if (!isGstActive) {
         internalStatus = GstVerificationStatus.INACTIVE;
       } else {
-        // Evaluate name matching only if the user entered an explicit custom business name.
-        // If no custom name was entered (or generic defaults like 'Zerify', 'Brand', 'Enterprise Partner'),
-        // we accept the official registered legal name from the GST portal as authoritative and verified.
-        const trimmedManual = manualBusinessName?.trim();
-        const isGenericDefault = !trimmedManual || 
-          ['zerify', 'brand', 'creator', 'enterprise partner', 'enterprise'].includes(trimmedManual.toLowerCase()) ||
-          trimmedManual.toLowerCase() === profile.legalName?.toLowerCase() && ['zerify', 'brand', 'creator'].includes(profile.legalName?.toLowerCase());
+        const trimmedCandidate = (manualBusinessName || registration.legalName || profile.legalName)?.trim();
+        const isGenericDefault =
+          !trimmedCandidate ||
+          ['zerify', 'brand', 'creator', 'enterprise partner', 'enterprise'].includes(trimmedCandidate.toLowerCase());
 
-        if (!isGenericDefault && trimmedManual) {
+        if (!isGenericDefault && trimmedCandidate) {
           const nameEval = evaluateNameMatch(
-            trimmedManual,
+            trimmedCandidate,
             result.legalName,
             result.tradeName,
           );
@@ -392,8 +406,14 @@ export class BillingService {
       where: { id: registrationId },
     });
 
-    if (!registration) {
+    if (!registration || registration.billingProfileId !== profileId) {
       throw new NotFoundException('Registration not found.');
+    }
+
+    if (registration.internalVerificationStatus !== GstVerificationStatus.MISMATCH) {
+      throw new ConflictException(
+        'Only GST registrations in MISMATCH status can resolve a name mismatch.',
+      );
     }
 
     if (dto.acceptProviderName) {
@@ -432,6 +452,15 @@ export class BillingService {
    */
   async getVerificationHistory(userId: string, profileId: string, registrationId: string) {
     await this.assertProfileAccess(userId, profileId);
+
+    const registration = await this.prisma.gstRegistration.findUnique({
+      where: { id: registrationId },
+      select: { id: true, billingProfileId: true },
+    });
+
+    if (!registration || registration.billingProfileId !== profileId) {
+      throw new NotFoundException('Registration not found.');
+    }
 
     return this.prisma.gstVerificationAttempt.findMany({
       where: { gstRegistrationId: registrationId },

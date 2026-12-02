@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Star, Award, MapPin, ExternalLink, BadgeCheck } from 'lucide-react';
 import { CreatorItem, CreatorSocialAccount } from '../CreatorCard';

@@ -58,15 +58,31 @@ export class WebhookService {
 
     if (!verification.valid) {
       this.logger.error('Rejected webhook: signature verification failed');
-      // Persist the rejection for forensics, without executing anything from it.
-      await this.repository.createWebhookEvent({
-        provider: providerId,
-        eventType: 'UNVERIFIED',
-        eventHash: this.hash(`${providerId}:${request.rawBody}`),
-        payload: { raw: request.rawBody } as Prisma.InputJsonValue,
-        signatureValid: false,
-      });
+      // Persist the rejection for forensics without crashing on duplicate invalid hashes (P2002).
+      try {
+        await this.repository.createWebhookEvent({
+          provider: providerId,
+          eventType: 'UNVERIFIED',
+          eventHash: this.hash(`${providerId}:${request.rawBody}`),
+          payload: { raw: request.rawBody } as Prisma.InputJsonValue,
+          signatureValid: false,
+        });
+      } catch (err: any) {
+        if (err?.code !== 'P2002') {
+          this.logger.warn(`Could not persist rejected webhook telemetry: ${err?.message}`);
+        }
+      }
       throw new BadRequestException('Invalid webhook signature');
+    }
+
+    if (request.timestamp) {
+      const parsedTs = Number(request.timestamp);
+      if (Number.isFinite(parsedTs)) {
+        const tsMs = parsedTs < 1e12 ? parsedTs * 1000 : parsedTs;
+        if (Math.abs(Date.now() - tsMs) > 15 * 60 * 1000) {
+          throw new BadRequestException('Webhook timestamp outside acceptable replay window');
+        }
+      }
     }
 
     const event = verification.event;
@@ -144,6 +160,7 @@ export class WebhookService {
       );
 
       await this.repository.updateWebhookEvent(stored.id, {
+        attempts,
         processingStatus: dead
           ? WebhookProcessingStatus.DEAD_LETTER
           : WebhookProcessingStatus.FAILED,
@@ -201,7 +218,8 @@ export class WebhookService {
       }
 
       case 'REFUND_SUCCESS':
-      case 'REFUND_STATUS': {
+      case 'REFUND_STATUS':
+      case 'REFUND_STATUS_WEBHOOK': {
         const providerRefundId = payload?.data?.refund?.cf_refund_id ?? payload?.data?.refund_id;
         if (!providerRefundId) return;
         const refund = await this.repository.findRefundByProviderRefundId(providerRefundId);
@@ -213,17 +231,36 @@ export class WebhookService {
 
       case 'PAYOUT_SUCCESS':
       case 'PAYOUT_FAILED':
-      case 'PAYOUT_STATUS': {
-        const providerPayoutId = payload?.data?.transfer?.cf_transfer_id ?? payload?.data?.transfer_id;
+      case 'PAYOUT_REVERSED':
+      case 'PAYOUT_STATUS':
+      case 'TRANSFER_SUCCESS':
+      case 'TRANSFER_FAILED':
+      case 'TRANSFER_REVERSED': {
+        const transferData = payload?.data?.transfer ?? payload?.data ?? {};
+        const providerPayoutId =
+          transferData.cf_transfer_id ??
+          transferData.transfer_id ??
+          transferData.referenceId ??
+          payload?.data?.transfer_id ??
+          payload?.data?.referenceId;
         if (!providerPayoutId) return;
-        const payout = await this.repository.findPayoutByProviderPayoutId(providerPayoutId);
+        const payout = await (
+          (this.repository as any).findPayoutByProviderId?.(providerPayoutId) ??
+          this.repository.findPayoutByProviderPayoutId(providerPayoutId)
+        );
         if (!payout) return;
 
-        const status = payload?.data?.transfer?.status ?? payload?.data?.status;
+        const rawStatus =
+          transferData.status ??
+          (type.includes('FAILED') || type.includes('REVERSED')
+            ? 'FAILED'
+            : type.includes('SUCCESS')
+              ? 'SUCCESS'
+              : undefined);
         await this.payoutService.applyPayoutStatus(
           payout.id,
-          this.mapPayoutStatus(status),
-          payload?.data?.transfer?.status_description,
+          this.mapPayoutStatus(rawStatus),
+          transferData.status_description,
           undefined,
           'webhook',
         );

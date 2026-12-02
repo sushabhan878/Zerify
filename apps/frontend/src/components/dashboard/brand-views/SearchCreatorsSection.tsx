@@ -1,5 +1,8 @@
 'use client';
 
+import { useReadRevision } from '@/hooks/useReadRefresh';
+
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Users, RotateCcw, Loader2 } from 'lucide-react';
@@ -107,6 +110,8 @@ export default function SearchCreatorsSection() {
       })
     );
   }, [currency, rates]);
+
+  const directoryRevision = useReadRevision('directory');
 
   useEffect(() => {
     async function loadInfluencersFromDb() {
@@ -248,7 +253,7 @@ export default function SearchCreatorsSection() {
     }
 
     loadInfluencersFromDb();
-  }, [currency, rates]);
+  }, [currency, rates, directoryRevision]);
 
   // Reset page to 1 whenever filters, search or sort change
   useEffect(() => {

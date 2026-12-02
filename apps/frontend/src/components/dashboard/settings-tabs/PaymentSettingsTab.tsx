@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import React, { useState, useEffect, useCallback } from 'react';
 import { CreditCard, PlusCircle, Loader2 } from 'lucide-react';
 import LinkedPaymentAccountCard from './subcomponents/LinkedPaymentAccountCard';
 import NoPaymentAccountsCard from './subcomponents/NoPaymentAccountsCard';
@@ -24,7 +25,7 @@ export default function PaymentSettingsTab({
   const [paymentDetails, setPaymentDetails] = useState<any>(null);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
 
-  const fetchPayoutDetails = async () => {
+  const fetchPayoutDetails = useCallback(async () => {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -38,45 +39,25 @@ export default function PaymentSettingsTab({
         if (bData && (bData.accountLast4 || bData.accountHolderName || bData.bankName || bData.upiId)) {
           setBeneficiary(bData);
         }
-      } else {
-        const cached = localStorage.getItem('zerify_beneficiary_details');
-        if (cached) {
-          try {
-            setBeneficiary(JSON.parse(cached));
-          } catch (e) { }
-        }
       }
 
       // 2. Check profile payment details
       if (initialData?.paymentDetails) {
         setPaymentDetails(initialData.paymentDetails);
       } else {
-        const cachedProfile = localStorage.getItem('zerify_influencer_profile_cache');
-        if (cachedProfile) {
-          try {
-            const parsed = JSON.parse(cachedProfile);
-            if (parsed?.paymentDetails) {
-              setPaymentDetails(parsed.paymentDetails);
-            }
-          } catch (e) { }
-        }
+        const res = await fetch(`${apiUrl}/influencer/profile`, { headers: { Authorization: token ? `Bearer ${token}` : '' } });
+        if (res.ok) setPaymentDetails((await res.json()).paymentDetails ?? null);
       }
     } catch (e) {
       console.warn('Could not fetch payout credentials:', e);
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_beneficiary_details') : null;
-      if (cached) {
-        try {
-          setBeneficiary(JSON.parse(cached));
-        } catch (err) { }
-      }
     } finally {
       setLoading(false);
     }
-  };
+  }, [initialData]);
 
   useEffect(() => {
     fetchPayoutDetails();
-  }, [initialData]);
+  }, [fetchPayoutDetails]);
 
   const handleOpenAddModal = () => {
     setIsLinkModalOpen(true);

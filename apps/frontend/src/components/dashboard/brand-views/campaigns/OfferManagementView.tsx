@@ -12,6 +12,7 @@ import { CampaignOfferItem, OfferService } from '@/services/offer.service';
 import { useCurrency } from '@/context/CurrencyContext';
 import { formatCurrency } from '@/utils/currency';
 import Money from '@/components/currency/Money';
+import { useToast } from '@/components/ui/Toast';
 
 interface OfferManagementViewProps {
   offers: CampaignOfferItem[];
@@ -25,6 +26,7 @@ export default function OfferManagementView({
   onViewCollab,
 }: OfferManagementViewProps) {
   const { currency } = useCurrency();
+  const { toastError } = useToast();
   const [cancellingOfferId, setCancellingOfferId] = useState<string | null>(null);
 
   const handleCancel = async (offerId: string) => {
@@ -32,8 +34,9 @@ export default function OfferManagementView({
       setCancellingOfferId(offerId);
       await OfferService.cancelOffer(offerId);
       onRefresh();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to cancel offer:', err);
+      toastError(err?.message || 'Failed to cancel offer. Please try again.');
     } finally {
       setCancellingOfferId(null);
     }

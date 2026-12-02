@@ -1,5 +1,5 @@
-import { IsOptional, IsString, IsNumber, IsBoolean, IsEnum } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsOptional, IsString, IsNumber, IsBoolean, IsEnum, Min, Max } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
 import { PaymentModel } from '@prisma/client';
 
 export enum CampaignSortOption {
@@ -56,12 +56,16 @@ export class DiscoverCampaignsQueryDto {
   maxFollowers?: number;
 
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ value }) =>
+    value === undefined ? undefined : value === true || value === 'true',
+  )
   @IsBoolean()
   verifiedOnly?: boolean;
 
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ value }) =>
+    value === undefined ? undefined : value === true || value === 'true',
+  )
   @IsBoolean()
   eligibleOnly?: boolean;
 
@@ -77,10 +81,13 @@ export class DiscoverCampaignsQueryDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(1)
   page?: number = 1;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(1)
+  @Max(50)
   limit?: number = 50;
 }

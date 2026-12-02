@@ -95,7 +95,7 @@ export class PayoutController {
       amount: dto.amount,
       currency: dto.currency,
       idempotencyKey: dto.idempotencyKey,
-      tdsPercent: dto.tdsPercent,
+      tdsPercent: req.user.role === 'ADMIN' ? dto.tdsPercent : undefined,
       invoiceReference: dto.invoiceReference,
     });
     return presentPayout(payout, payout.currency);

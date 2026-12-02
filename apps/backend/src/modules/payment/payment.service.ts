@@ -102,7 +102,11 @@ export class PaymentService {
     }
 
     if (params.campaignId) {
-      await this.assertCampaignAccess(params.campaignId, params.brandProfileId);
+      await this.assertCampaignAccess(
+        params.campaignId,
+        params.brandProfileId,
+        params.actorUserId ?? params.userId,
+      );
 
       // A successful payment for this campaign+amount is the funding event;
       // hand back the original rather than opening a second one.
@@ -465,12 +469,11 @@ export class PaymentService {
       status.status !== 'SUCCESSFUL' &&
       status.status !== 'FAILED' &&
       isSandbox &&
+      process.env.ALLOW_PAYMENT_SIMULATION === 'true' &&
       (metadata?.simulatedSandboxCard ||
         metadata?.simulatedSandboxNetBanking ||
         metadata?.simulatedSandboxUpi ||
-        metadata?.upiId?.toLowerCase()?.includes('success') ||
-        payment.providerSessionId?.startsWith('sandbox_session_') ||
-        payment.idempotencyKey?.startsWith('dep-'))
+        payment.providerSessionId?.startsWith('sandbox_session_'))
     ) {
       status.status = 'SUCCESSFUL';
     }
@@ -482,9 +485,11 @@ export class PaymentService {
    * Simulates a successful payment for testing campaign escrow in sandbox mode.
    */
   async simulatePayment(paymentId: string) {
-    const isSandbox = process.env.CASHFREE_ENVIRONMENT !== 'production';
+    const isSandbox =
+      process.env.CASHFREE_ENVIRONMENT !== 'production' &&
+      process.env.ALLOW_PAYMENT_SIMULATION === 'true';
     if (!isSandbox) {
-      throw new BadRequestException('Payment simulation is only available in sandbox mode');
+      throw new BadRequestException('Payment simulation is only available in sandbox mode with ALLOW_PAYMENT_SIMULATION=true');
     }
     const payment = await this.getPayment(paymentId);
     if (payment.status === PaymentStatus.SUCCESSFUL) {
@@ -642,30 +647,41 @@ export class PaymentService {
 
     // PRD §5 Step 5: Activate campaign and deliverables upon verified escrow funding
     try {
-      await (client as any).campaign.update({
+      const camp = await (client as any).campaign.findUnique({
         where: { id: payment.campaignId },
-        data: {
-          status: CampaignStatus.ACTIVE,
-          startDate: new Date(),
-        },
+        select: { id: true, status: true },
       });
-
-      await (client as any).campaignParticipant.updateMany({
-        where: { campaignId: payment.campaignId, status: 'CONFIRMED' },
-        data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() },
-      });
-
-      const confirmedParts = await (client as any).campaignParticipant.findMany({
-        where: { campaignId: payment.campaignId },
-        select: { id: true },
-      });
-
-      const partIds = confirmedParts.map((p: any) => p.id);
-      if (partIds.length > 0) {
-        await (client as any).participantDeliverable.updateMany({
-          where: { participantId: { in: partIds }, status: 'PENDING' },
-          data: { status: 'IN_PROGRESS' },
+      if (
+        camp &&
+        ![CampaignStatus.DELETED, CampaignStatus.CANCELLED, CampaignStatus.COMPLETED].includes(
+          camp.status,
+        )
+      ) {
+        await (client as any).campaign.update({
+          where: { id: payment.campaignId },
+          data: {
+            status: CampaignStatus.ACTIVE,
+            startDate: new Date(),
+          },
         });
+
+        await (client as any).campaignParticipant.updateMany({
+          where: { campaignId: payment.campaignId, status: 'CONFIRMED' },
+          data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() },
+        });
+
+        const confirmedParts = await (client as any).campaignParticipant.findMany({
+          where: { campaignId: payment.campaignId, status: 'PARTICIPANT_ACTIVE' },
+          select: { id: true },
+        });
+
+        const partIds = confirmedParts.map((p: any) => p.id);
+        if (partIds.length > 0) {
+          await (client as any).participantDeliverable.updateMany({
+            where: { participantId: { in: partIds }, status: 'PENDING' },
+            data: { status: 'IN_PROGRESS' },
+          });
+        }
       }
     } catch (actErr: any) {
       this.logger.warn(`Could not auto-activate campaign ${payment.campaignId}: ${actErr?.message}`);
@@ -722,9 +738,10 @@ export class PaymentService {
       throw new ConflictException('Payment has already been fully refunded');
     }
 
-    const requestedMinor = params.amount
-      ? BigInt(toMinor(params.amount, payment.currency))
-      : refundableMinor;
+    const requestedMinor =
+      params.amount !== undefined
+        ? BigInt(toMinor(params.amount, payment.currency))
+        : refundableMinor;
 
     if (requestedMinor <= 0n) {
       throw new BadRequestException('Refund amount must be positive');
@@ -738,9 +755,29 @@ export class PaymentService {
       );
     }
 
+    if (payment.campaignId) {
+      const availableCampaignFunds = await this.ledger.getBalance({
+        ownerType: 'CAMPAIGN',
+        ownerId: payment.campaignId,
+        accountType: 'CAMPAIGN_FUNDS' as any,
+        currency: payment.currency,
+      });
+      if (availableCampaignFunds < requestedMinor) {
+        throw new ConflictException(
+          'Insufficient unallocated campaign funds remain to process this refund',
+        );
+      }
+    }
+
     const provider = this.providerFactory.getProvider(payment.provider);
 
     return this.repository.runInTransaction(async (client) => {
+      await (this.repository as any).lockPaymentRow?.(payment.id, client);
+      const txRefunded = await this.repository.sumRefundsForPayment(payment.id, client);
+      if (payment.amountMinor - txRefunded < requestedMinor) {
+        throw new ConflictException('Refund exceeds remaining payment refundable balance');
+      }
+
       const refund = await this.repository.createRefund(
         {
           paymentId: payment.id,
@@ -749,7 +786,7 @@ export class PaymentService {
           currency: payment.currency,
           reason: params.reason ?? null,
           idempotencyKey:
-            params.idempotencyKey ?? `refund:${payment.id}:${alreadyRefunded}:${requestedMinor}`,
+            params.idempotencyKey ?? `refund:${payment.id}:${txRefunded}:${requestedMinor}`,
         },
         client,
       );
@@ -806,6 +843,26 @@ export class PaymentService {
       const refund = await this.repository.findRefundById(refundId, client);
       if (!refund) throw new NotFoundException(`Refund ${refundId} not found`);
       if (refund.status === status) return refund;
+
+      const allowed: Record<RefundStatus, RefundStatus[]> = {
+        [RefundStatus.PENDING]: [
+          RefundStatus.PROCESSING,
+          RefundStatus.COMPLETED,
+          RefundStatus.FAILED,
+          RefundStatus.CANCELLED,
+        ],
+        [RefundStatus.PROCESSING]: [
+          RefundStatus.COMPLETED,
+          RefundStatus.FAILED,
+          RefundStatus.CANCELLED,
+        ],
+        [RefundStatus.COMPLETED]: [],
+        [RefundStatus.FAILED]: [],
+        [RefundStatus.CANCELLED]: [],
+      };
+      if (!allowed[refund.status]?.includes(status)) {
+        throw new ConflictException(`Illegal refund transition ${refund.status} → ${status}`);
+      }
 
       const updated = await this.repository.updateRefund(
         refundId,
@@ -908,11 +965,19 @@ export class PaymentService {
   }
 
   /** A brand may only fund its own campaigns. */
-  private async assertCampaignAccess(campaignId: string, brandProfileId?: string | null) {
-    if (!brandProfileId) return;
+  private async assertCampaignAccess(
+    campaignId: string,
+    brandProfileId?: string | null,
+    actorUserId?: string,
+  ) {
     const campaign = await this.repository.findCampaignById(campaignId);
     if (!campaign) throw new NotFoundException(`Campaign ${campaignId} not found`);
-    if (campaign.brandProfileId !== brandProfileId) {
+    let resolvedBrandId = brandProfileId ?? null;
+    if (!resolvedBrandId && actorUserId && typeof (this.repository as any).findBrandProfileByUser === 'function') {
+      const bp = await (this.repository as any).findBrandProfileByUser(actorUserId);
+      resolvedBrandId = bp?.id ?? null;
+    }
+    if (!resolvedBrandId || campaign.brandProfileId !== resolvedBrandId) {
       throw new ForbiddenException('Campaign does not belong to this brand');
     }
   }

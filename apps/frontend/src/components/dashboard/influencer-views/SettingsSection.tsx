@@ -1,5 +1,6 @@
 'use client';
 
+import { readProfileCache } from '@/lib/profile-cache';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Settings, User, Sliders, Globe, Briefcase, CreditCard, Sparkles } from 'lucide-react';
@@ -29,9 +30,10 @@ export default function SettingsSection({
   userHandle,
   avatarUrl,
   completionPercentage,
-  initialData,
+  initialData: suppliedProfile,
   onNavigate,
 }: SettingsSectionProps = {}) {
+  const initialData = suppliedProfile?.user ? suppliedProfile : null;
   const [activeTab, setActiveTab] = useState<TabType>('basic');
   const [direction, setDirection] = useState<number>(1);
   const [completion, setCompletion] = useState<number>(completionPercentage ?? 75);
@@ -39,7 +41,7 @@ export default function SettingsSection({
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_influencer_profile_cache');
+        const stored = readProfileCache('influencer');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -54,7 +56,7 @@ export default function SettingsSection({
 
   React.useEffect(() => {
     const syncCompletion = () => {
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_influencer_profile_cache') : null;
+      const cached = typeof window !== 'undefined' ? readProfileCache('influencer') : null;
       if (cached) {
         try {
           const parsed = JSON.parse(cached);

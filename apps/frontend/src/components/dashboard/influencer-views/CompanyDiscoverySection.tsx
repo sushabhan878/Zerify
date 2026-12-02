@@ -1,5 +1,8 @@
 'use client';
 
+import { useReadRevision } from '@/hooks/useReadRefresh';
+
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { slugify } from '@/utils/dashboardRoutes';
@@ -436,133 +439,6 @@ const FALLBACK_COMPANIES: CompanyItem[] = [
   },
 ];
 
-export default function CompanyDiscoverySection() {
-  const router = useRouter();
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<AdvancedFilterState>(INITIAL_FILTERS);
-  const [sortBy, setSortBy] = useState('matchScore');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-
-  const [companies, setCompanies] = useState<CompanyItem[]>(FALLBACK_COMPANIES);
-  const [loading, setLoading] = useState(true);
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
-
-  // Pagination State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(6);
-
-  // Modal States
-  const [detailCompany, setDetailCompany] = useState<CompanyItem | null>(null);
-  const [pitchCompany, setPitchCompany] = useState<CompanyItem | null>(null);
-  const [isAdvancedModalOpen, setIsAdvancedModalOpen] = useState(false);
-
-  // Fetch Companies from Backend API with Fallback
-  useEffect(() => {
-    async function loadBrands() {
-      setLoading(true);
-      try {
-        const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-        const res = await fetch(`${backendUrl}/brand/discovery`);
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            const sampleBudgets = [
-              '$25,000+',
-              '$10,000 – $25,000',
-              '$5,000 – $10,000',
-              '$3,000 – $5,000',
-              '$1,000 – $3,000',
-              '$500 – $1,000',
-              'Under $500',
-            ];
-            const formatted: CompanyItem[] = data.map((b: any, idx: number) => {
-              const baseMatch = Math.min(99, Math.max(65, 98 - (idx % 15) * 2));
-              return {
-                id: b.id || `brand_${idx}`,
-                companyName: b.companyName || 'Featured Brand',
-                logoUrl: b.logoUrl,
-                website: b.website,
-                industry: b.industry || 'Software & SaaS',
-                location: b.location || 'San Francisco, USA',
-                description: b.description || 'Looking for creators to partner on upcoming product campaigns.',
-                foundedYear: b.foundedYear,
-                brandValues: b.brandValues || ['Innovation', 'Quality'],
-                primaryGoals: b.primaryGoals || ['Brand Awareness', 'Sales & Conversions'],
-                targetPlatforms: b.targetPlatforms || ['Instagram', 'YouTube'],
-                targetAudience: b.targetAudience || { gender: 'All', ageRanges: ['18-24', '25-34'] },
-                creatorTiers: b.creatorTiers || ['Micro', 'Mid'],
-                creatorLocations: b.creatorLocations || ['United States', 'Canada', 'India'],
-                campaignBudget: b.campaignBudget || sampleBudgets[idx % sampleBudgets.length],
-                campaignFrequency: b.campaignFrequency || 'Monthly Recurring',
-                escrowSetup: b.escrowSetup,
-                products: b.products || [],
-                matchScore: baseMatch,
-                audienceMatchScore: Math.min(99, baseMatch + 2),
-                nicheMatchScore: Math.min(99, baseMatch - 1),
-                contentMatchScore: Math.min(99, baseMatch + 1),
-                brandFitScore: Math.min(99, baseMatch - 3),
-                budgetFitScore: Math.min(99, baseMatch + 4),
-                matchReasons: [
-                  'Your audience strongly matches their target demographic',
-                  `Content niche aligns with ${b.industry || 'their sector'}`,
-                  'Meets minimum creator follower requirement',
-                ],
-                matchWarnings: baseMatch < 75 ? ['Rate may be near upper limit of budget'] : [],
-                isVerified: true,
-                postedDateStr: '2 days ago',
-              };
-            });
-            setCompanies(formatted);
-            setLoading(false);
-            return;
-          }
-        }
-      } catch (err) {
-        console.warn('Could not fetch brands from backend API, using pre-seeded fallback list:', err);
-      }
-      setCompanies(FALLBACK_COMPANIES);
-      setLoading(false);
-    }
-
-    loadBrands();
-  }, []);
-
-  const handleQuickFilterChange = (key: keyof QuickFilterState, val: any) => {
-    setFilters((prev) => ({ ...prev, [key]: val }));
-  };
-
-  const handleToggleSave = (id: string) => {
-    setSavedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const activeChips = useMemo(() => {
-    const list: { key: string; label: string }[] = [];
-    if (filters.industry !== 'All') list.push({ key: 'industry', label: `Category: ${filters.industry}` });
-    if (filters.budgetRange !== 'Any Budget') list.push({ key: 'budgetRange', label: `Budget: ${filters.budgetRange}` });
-    if (filters.minMatchScore > 0) list.push({ key: 'minMatchScore', label: `Match: ${filters.minMatchScore}%+` });
-    if (filters.platform !== 'All Platforms') list.push({ key: 'platform', label: `Platform: ${filters.platform}` });
-    if (filters.campaignType !== 'All Types') list.push({ key: 'campaignType', label: `Type: ${filters.campaignType}` });
-    if (filters.targetGender !== 'All') list.push({ key: 'targetGender', label: `Gender: ${filters.targetGender}` });
-    if (filters.targetAge !== 'All') list.push({ key: 'targetAge', label: `Age: ${filters.targetAge}` });
-    if (filters.isVerifiedOnly) list.push({ key: 'isVerifiedOnly', label: 'Verified Brands Only' });
-    if (filters.escrowOnly) list.push({ key: 'escrowOnly', label: 'Escrow Protected Only' });
-    return list;
-  }, [filters]);
-
-  const handleRemoveChip = (key: string) => {
-    setFilters((prev) => ({ ...prev, [key]: (INITIAL_FILTERS as any)[key] }));
-  };
-
-  const handleResetAll = () => {
-    setSearch('');
-    setFilters(INITIAL_FILTERS);
-  };
-
   // Helper functions for robust multi-attribute filtering
   const getFilterRangeBounds = (filterStr: string): [number, number] => {
     if (!filterStr || filterStr === 'Any Budget') return [0, Infinity];
@@ -716,6 +592,136 @@ export default function CompanyDiscoverySection() {
     }
 
     return true;
+  };
+
+
+export default function CompanyDiscoverySection() {
+  const router = useRouter();
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<AdvancedFilterState>(INITIAL_FILTERS);
+  const [sortBy, setSortBy] = useState('matchScore');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+
+  const [companies, setCompanies] = useState<CompanyItem[]>(FALLBACK_COMPANIES);
+  const [loading, setLoading] = useState(true);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+
+  // Modal States
+  const [detailCompany, setDetailCompany] = useState<CompanyItem | null>(null);
+  const [pitchCompany, setPitchCompany] = useState<CompanyItem | null>(null);
+  const [isAdvancedModalOpen, setIsAdvancedModalOpen] = useState(false);
+
+  // Fetch Companies from Backend API with Fallback
+  const directoryRevision = useReadRevision('directory');
+
+  useEffect(() => {
+    async function loadBrands() {
+      setLoading(true);
+      try {
+        const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+        const res = await fetch(`${backendUrl}/brand/discovery`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const sampleBudgets = [
+              '$25,000+',
+              '$10,000 – $25,000',
+              '$5,000 – $10,000',
+              '$3,000 – $5,000',
+              '$1,000 – $3,000',
+              '$500 – $1,000',
+              'Under $500',
+            ];
+            const formatted: CompanyItem[] = data.map((b: any, idx: number) => {
+              const baseMatch = Math.min(99, Math.max(65, 98 - (idx % 15) * 2));
+              return {
+                id: b.id || `brand_${idx}`,
+                companyName: b.companyName || 'Featured Brand',
+                logoUrl: b.logoUrl,
+                website: b.website,
+                industry: b.industry || 'Software & SaaS',
+                location: b.location || 'San Francisco, USA',
+                description: b.description || 'Looking for creators to partner on upcoming product campaigns.',
+                foundedYear: b.foundedYear,
+                brandValues: b.brandValues || ['Innovation', 'Quality'],
+                primaryGoals: b.primaryGoals || ['Brand Awareness', 'Sales & Conversions'],
+                targetPlatforms: b.targetPlatforms || ['Instagram', 'YouTube'],
+                targetAudience: b.targetAudience || { gender: 'All', ageRanges: ['18-24', '25-34'] },
+                creatorTiers: b.creatorTiers || ['Micro', 'Mid'],
+                creatorLocations: b.creatorLocations || ['United States', 'Canada', 'India'],
+                campaignBudget: b.campaignBudget || sampleBudgets[idx % sampleBudgets.length],
+                campaignFrequency: b.campaignFrequency || 'Monthly Recurring',
+                escrowSetup: b.escrowSetup,
+                products: b.products || [],
+                matchScore: baseMatch,
+                audienceMatchScore: Math.min(99, baseMatch + 2),
+                nicheMatchScore: Math.min(99, baseMatch - 1),
+                contentMatchScore: Math.min(99, baseMatch + 1),
+                brandFitScore: Math.min(99, baseMatch - 3),
+                budgetFitScore: Math.min(99, baseMatch + 4),
+                matchReasons: [
+                  'Your audience strongly matches their target demographic',
+                  `Content niche aligns with ${b.industry || 'their sector'}`,
+                  'Meets minimum creator follower requirement',
+                ],
+                matchWarnings: baseMatch < 75 ? ['Rate may be near upper limit of budget'] : [],
+                isVerified: true,
+                postedDateStr: '2 days ago',
+              };
+            });
+            setCompanies(formatted);
+            setLoading(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Could not fetch brands from backend API, using pre-seeded fallback list:', err);
+      }
+      setCompanies(FALLBACK_COMPANIES);
+      setLoading(false);
+    }
+
+    loadBrands();
+  }, [directoryRevision]);
+
+  const handleQuickFilterChange = (key: keyof QuickFilterState, val: any) => {
+    setFilters((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const handleToggleSave = (id: string) => {
+    setSavedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const activeChips = useMemo(() => {
+    const list: { key: string; label: string }[] = [];
+    if (filters.industry !== 'All') list.push({ key: 'industry', label: `Category: ${filters.industry}` });
+    if (filters.budgetRange !== 'Any Budget') list.push({ key: 'budgetRange', label: `Budget: ${filters.budgetRange}` });
+    if (filters.minMatchScore > 0) list.push({ key: 'minMatchScore', label: `Match: ${filters.minMatchScore}%+` });
+    if (filters.platform !== 'All Platforms') list.push({ key: 'platform', label: `Platform: ${filters.platform}` });
+    if (filters.campaignType !== 'All Types') list.push({ key: 'campaignType', label: `Type: ${filters.campaignType}` });
+    if (filters.targetGender !== 'All') list.push({ key: 'targetGender', label: `Gender: ${filters.targetGender}` });
+    if (filters.targetAge !== 'All') list.push({ key: 'targetAge', label: `Age: ${filters.targetAge}` });
+    if (filters.isVerifiedOnly) list.push({ key: 'isVerifiedOnly', label: 'Verified Brands Only' });
+    if (filters.escrowOnly) list.push({ key: 'escrowOnly', label: 'Escrow Protected Only' });
+    return list;
+  }, [filters]);
+
+  const handleRemoveChip = (key: string) => {
+    setFilters((prev) => ({ ...prev, [key]: (INITIAL_FILTERS as any)[key] }));
+  };
+
+  const handleResetAll = () => {
+    setSearch('');
+    setFilters(INITIAL_FILTERS);
   };
 
   // Filter & Search Logic

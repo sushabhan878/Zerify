@@ -35,8 +35,8 @@ export class OfferController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get offer terms and status' })
-  async getOfferDetails(@Param('offerId') offerId: string) {
-    return this.offerService.getOfferDetails(offerId);
+  async getOfferDetails(@Req() req: any, @Param('offerId') offerId: string) {
+    return this.offerService.getOfferDetails(offerId, req.user.id);
   }
 
   @Post('offers/:offerId/accept')
@@ -87,8 +87,8 @@ export class OfferController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List all offers sent for a campaign' })
-  async listCampaignOffers(@Param('campaignId') campaignId: string) {
-    return this.offerService.listOffersForCampaign(campaignId);
+  async listCampaignOffers(@Req() req: any, @Param('campaignId') campaignId: string) {
+    return this.offerService.listOffersForCampaign(campaignId, req.user.id);
   }
 
   @Post('campaigns/:campaignId/invite')

@@ -7,7 +7,7 @@ export default function RedirectToDashboardCampaignCollab() {
   const router = useRouter();
   const params = useParams();
 
-  const campaignId = (params?.campaignId as string) || '';
+  const campaignId = (params?.campaignId as string) || (params?.id as string) || '';
   const collaborationId = (params?.collaborationId as string) || '';
 
   useEffect(() => {

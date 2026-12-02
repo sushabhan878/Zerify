@@ -304,7 +304,9 @@ export class CreateCampaignDto {
 
   // Budget
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   budgetTotalAmount?: number;
 
   @IsOptional()
@@ -316,11 +318,15 @@ export class CreateCampaignDto {
   budgetPaymentModel?: PaymentModel;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   budgetMinPerInfluencer?: number;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   budgetMaxPerInfluencer?: number;
 
   @IsOptional()
@@ -328,7 +334,9 @@ export class CreateCampaignDto {
   performanceMetric?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
+  @Min(0)
   performanceRate?: number;
 
   @IsOptional()

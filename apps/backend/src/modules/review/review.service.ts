@@ -3,16 +3,20 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SubmitReviewDto } from './dto/submit-review.dto';
-import { CampaignStatus, ReviewType, CampaignReviewStatus } from '@prisma/client';
+import { CampaignStatus, ParticipantStatus, Prisma, ReviewType, CampaignReviewStatus } from '@prisma/client';
 
 @Injectable()
 export class ReviewService {
   constructor(private readonly prisma: PrismaService) {}
 
   async submitReview(userId: string, dto: SubmitReviewDto) {
+    if (!dto.ratings?.length || new Set(dto.ratings.map(r => r.questionId)).size !== dto.ratings.length) {
+      throw new BadRequestException('Provide at least one rating, with no duplicate questions');
+    }
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: dto.campaignId },
       include: {
@@ -46,6 +50,10 @@ export class ReviewService {
     }
 
     if (dto.reviewType === 'BRAND_TO_INFLUENCER') {
+      if (campaign.brandProfile.userId !== userId) {
+        throw new ForbiddenException('Only the campaign owner can review its creators');
+      }
+      if (dto.revieweeBrandId) throw new BadRequestException('A creator review cannot target a brand');
       if (user.role !== 'BRAND') {
         throw new BadRequestException('Only brands can submit BRAND_TO_INFLUENCER reviews');
       }
@@ -53,14 +61,19 @@ export class ReviewService {
         throw new BadRequestException('revieweeInfluencerId is required for BRAND_TO_INFLUENCER reviews');
       }
       const isParticipant = campaign.participants.some(
-        (p) => p.influencerProfileId === dto.revieweeInfluencerId,
+        (p) =>
+          p.influencerProfileId === dto.revieweeInfluencerId &&
+          p.status !== ParticipantStatus.PARTICIPANT_CANCELLED,
       );
       if (!isParticipant) {
-        throw new BadRequestException('The influencer must be a participant of this campaign');
+        throw new BadRequestException('Only active or completed campaign participants can be reviewed');
       }
     }
 
     if (dto.reviewType === 'INFLUENCER_TO_BRAND') {
+      if (dto.revieweeInfluencerId || (dto.revieweeBrandId && dto.revieweeBrandId !== campaign.brandProfileId)) {
+        throw new BadRequestException('Review the brand associated with this campaign');
+      }
       if (user.role !== 'INFLUENCER') {
         throw new BadRequestException('Only influencers can submit INFLUENCER_TO_BRAND reviews');
       }
@@ -68,20 +81,23 @@ export class ReviewService {
         dto.revieweeBrandId = campaign.brandProfileId;
       }
       const isParticipant = campaign.participants.some(
-        (p) => p.influencerProfile?.userId === userId,
+        (p) =>
+          p.influencerProfile?.userId === userId &&
+          p.status !== ParticipantStatus.PARTICIPANT_CANCELLED,
       );
       if (!isParticipant && campaign.brandProfileId !== user.brandProfile?.id) {
-        throw new BadRequestException('You must be a participant of this campaign to review it');
+        throw new BadRequestException('You must be an active or completed participant of this campaign to review it');
       }
     }
 
-    const existingReview = await this.prisma.campaignReview.findUnique({
+    const existingReview = await this.prisma.campaignReview.findFirst({
       where: {
-        campaignId_reviewerUserId_reviewType: {
-          campaignId: dto.campaignId,
-          reviewerUserId: userId,
-          reviewType: dto.reviewType as ReviewType,
-        },
+        campaignId: dto.campaignId,
+        reviewerUserId: userId,
+        reviewType: dto.reviewType as ReviewType,
+        ...(dto.reviewType === 'BRAND_TO_INFLUENCER'
+          ? { revieweeInfluencerId: dto.revieweeInfluencerId }
+          : { revieweeBrandId: dto.revieweeBrandId }),
       },
     });
 
@@ -107,32 +123,43 @@ export class ReviewService {
     const normalizedRating = maxPossible > 0 ? (totalRating / maxPossible) * 5 : 0;
     const overallRating = Math.round(normalizedRating * 100) / 100;
 
-    const review = await this.prisma.campaignReview.create({
-      data: {
-        campaignId: dto.campaignId,
-        reviewType: dto.reviewType as ReviewType,
-        reviewerUserId: userId,
-        reviewerBrandId: user.brandProfile?.id || null,
-        reviewerInfluencerId: user.influencer?.id || null,
-        revieweeInfluencerId: dto.revieweeInfluencerId || null,
-        revieweeBrandId: dto.revieweeBrandId || null,
-        overallRating,
-        comment: dto.comment || null,
-        status: CampaignReviewStatus.SUBMITTED,
-        submittedAt: new Date(),
-        ratings: {
-          create: dto.ratings.map((r) => ({
-            questionId: r.questionId,
-            rating: r.rating,
-          })),
+    let review: any;
+    try {
+      review = await this.prisma.campaignReview.create({
+        data: {
+          campaignId: dto.campaignId,
+          reviewType: dto.reviewType as ReviewType,
+          reviewerUserId: userId,
+          reviewerBrandId: user.brandProfile?.id || null,
+          reviewerInfluencerId: user.influencer?.id || null,
+          revieweeInfluencerId: dto.revieweeInfluencerId || null,
+          revieweeBrandId: dto.revieweeBrandId || null,
+          overallRating,
+          comment: dto.comment || null,
+          status: CampaignReviewStatus.SUBMITTED,
+          submittedAt: new Date(),
+          ratings: {
+            create: dto.ratings.map((r) => ({
+              questionId: r.questionId,
+              rating: r.rating,
+            })),
+          },
         },
-      },
-      include: {
-        ratings: {
-          include: { question: true },
+        include: {
+          ratings: {
+            include: { question: true },
+          },
         },
-      },
-    });
+      });
+    } catch (err: any) {
+      if (
+        (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') ||
+        err?.code === 'P2002'
+      ) {
+        throw new ConflictException('You have already submitted a review for this collaboration');
+      }
+      throw err;
+    }
 
     return review;
   }
@@ -155,7 +182,7 @@ export class ReviewService {
           include: { question: true },
         },
         reviewerUser: {
-          select: { id: true, name: true, email: true },
+          select: { id: true, name: true },
         },
         revieweeInfluencer: {
           select: { id: true, handle: true, avatarUrl: true },

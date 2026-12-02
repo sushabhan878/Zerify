@@ -41,9 +41,8 @@ export default function CampaignWorkspace({ participantId, onBack, onNavigate }:
     catch (e) { setError(e instanceof Error ? e.message : 'Could not start the campaign'); }
     finally { setBusy(false); }
   };
-  const rawDeliverables: ParticipantDeliverableItem[] = participant?.deliverables || [];
   const deliverables = React.useMemo(() => {
-    return [...rawDeliverables].sort((a, b) => {
+    return [...(participant?.deliverables || [])].sort((a, b) => {
       const titleA = a.title || '';
       const titleB = b.title || '';
       const cmp = titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
@@ -55,7 +54,7 @@ export default function CampaignWorkspace({ participantId, onBack, onNavigate }:
       const dueB = b.dueDate ? new Date(b.dueDate).getTime() : 0;
       return dueA - dueB;
     });
-  }, [rawDeliverables]);
+  }, [participant?.deliverables]);
   const completed = deliverables.filter(isComplete).length;
   const campaign = participant?.campaign || {};
   const action = participant ? nextAction(participant) : null;

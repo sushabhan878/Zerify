@@ -13,7 +13,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { WalletService } from './wallet.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AddMoneyDto } from './dto/add-money.dto';
-import { WithdrawMoneyDto } from './dto/withdraw-money.dto';
+import { WithdrawMoneyDto, SaveUpiDto } from './dto/withdraw-money.dto';
 
 @ApiTags('wallet')
 @Controller('wallet')
@@ -76,15 +76,15 @@ export class WalletController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Save a UPI ID to brand profile for quick future payments' })
-  async saveUpiId(@Req() req: any, @Body('upiId') upiId: string) {
-    return this.walletService.saveUpiId(req.user.id, upiId);
+  async saveUpiId(@Req() req: any, @Body() dto: SaveUpiDto) {
+    return this.walletService.saveUpiId(req.user.id, dto.upiId);
   }
 
   @Post('saved-upi/delete')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Remove a saved UPI ID from brand profile' })
-  async deleteUpiId(@Req() req: any, @Body('upiId') upiId: string) {
-    return this.walletService.deleteUpiId(req.user.id, upiId);
+  async deleteUpiId(@Req() req: any, @Body() dto: SaveUpiDto) {
+    return this.walletService.deleteUpiId(req.user.id, dto.upiId);
   }
 }

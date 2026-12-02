@@ -16,6 +16,8 @@ export interface PresenceStore {
 /** Typing indicators expire on their own — never persisted (PRD §20). */
 const TYPING_TTL_MS = 4000;
 
+const MAX_TRACKED_USERS = 10_000;
+
 @Injectable()
 export class PresenceService implements PresenceStore {
   private readonly logger = new Logger(PresenceService.name);
@@ -26,7 +28,25 @@ export class PresenceService implements PresenceStore {
   /** `conversationId:userId` → expiry timestamp. */
   private readonly typing = new Map<string, number>();
 
+  private pruneMaps(): void {
+    const now = Date.now();
+    for (const [key, exp] of this.typing) {
+      if (exp < now) this.typing.delete(key);
+    }
+    if (this.lastSeen.size > MAX_TRACKED_USERS) {
+      const toRemove = this.lastSeen.size - MAX_TRACKED_USERS;
+      let removed = 0;
+      for (const userId of this.lastSeen.keys()) {
+        if (!this.sockets.has(userId)) {
+          this.lastSeen.delete(userId);
+          if (++removed >= toRemove) break;
+        }
+      }
+    }
+  }
+
   setOnline(userId: string, socketId: string): void {
+    this.pruneMaps();
     const existing = this.sockets.get(userId);
     if (existing) {
       existing.add(socketId);

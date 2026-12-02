@@ -13,6 +13,8 @@ import { OutboxService } from './outbox.service';
 import { MessagingGateway } from './messaging.gateway';
 import { MessagingBroadcaster } from './messaging-broadcaster';
 import { ConversationParticipantGuard } from './guards/conversation-participant.guard';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { jwtOptions } from '../auth/jwt.config';
 
 @Module({
   imports: [
@@ -20,9 +22,10 @@ import { ConversationParticipantGuard } from './guards/conversation-participant.
     FileUploadModule,
     ScheduleModule.forRoot(),
     // Same secret as the HTTP JwtStrategy — the gateway verifies handshakes itself.
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'zerify-secret-key-super-secure-jwt',
-      signOptions: { expiresIn: '7d' },
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: jwtOptions,
     }),
   ],
   controllers: [MessagingController],

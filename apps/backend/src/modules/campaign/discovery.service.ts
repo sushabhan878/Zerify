@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { CampaignRepository } from './campaign.repository';
 import { DiscoverCampaignsQueryDto, CampaignSortOption } from './dto/discover-campaigns-query.dto';
 import { CampaignStatus, Prisma } from '@prisma/client';
@@ -9,34 +10,43 @@ export class DiscoveryService {
   constructor(
     private readonly repository: CampaignRepository,
     private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: ReadCacheService,
   ) {}
 
   async discoverCampaigns(query: DiscoverCampaignsQueryDto, userId?: string) {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 10;
+    const page = Math.max(1, Math.floor(Number(query.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(query.limit) || 10)));
     const skip = (page - 1) * limit;
+
+    const andConditions: Prisma.CampaignWhereInput[] = [];
+    if (query.search) {
+      andConditions.push({
+        OR: [
+          { title: { contains: query.search, mode: 'insensitive' } },
+          { description: { contains: query.search, mode: 'insensitive' } },
+          { brandProfile: { companyName: { contains: query.search, mode: 'insensitive' } } },
+          { industry: { contains: query.search, mode: 'insensitive' } },
+          { product: { productName: { contains: query.search, mode: 'insensitive' } } },
+        ],
+      });
+    }
+    if (query.category && query.category !== 'All') {
+      andConditions.push({
+        OR: [
+          { objective: { has: query.category } },
+          { industry: { contains: query.category, mode: 'insensitive' } },
+        ],
+      });
+    } else if (query.objective) {
+      andConditions.push({ objective: { has: query.objective } });
+    }
+    if (query.verifiedOnly) {
+      andConditions.push({ requirement: { is: { verifiedOnly: true } } });
+    }
 
     const where: Prisma.CampaignWhereInput = {
       status: { in: [CampaignStatus.OPEN, CampaignStatus.FILLING, CampaignStatus.ACTIVE] },
-      OR: query.search
-        ? [
-            { title: { contains: query.search, mode: 'insensitive' } },
-            { description: { contains: query.search, mode: 'insensitive' } },
-            { brandProfile: { companyName: { contains: query.search, mode: 'insensitive' } } },
-            { industry: { contains: query.search, mode: 'insensitive' } },
-            { product: { productName: { contains: query.search, mode: 'insensitive' } } },
-          ]
-        : undefined,
-      ...(query.category && query.category !== 'All'
-        ? {
-            OR: [
-              { objective: { has: query.category } },
-              { industry: { contains: query.category, mode: 'insensitive' } },
-            ],
-          }
-        : query.objective
-        ? { objective: { has: query.objective } }
-        : {}),
+      ...(andConditions.length > 0 ? { AND: andConditions } : {}),
       platforms:
         query.platform && query.platform !== 'All Platforms' && query.platform !== 'All'
           ? {
@@ -48,10 +58,14 @@ export class DiscoveryService {
               ].filter(Boolean),
             }
           : undefined,
-      budgetTotalAmount: {
-        gte: query.minBudget ? Number(query.minBudget) : undefined,
-        lte: query.maxBudget ? Number(query.maxBudget) : undefined,
-      },
+      ...(query.minBudget !== undefined || query.maxBudget !== undefined
+        ? {
+            budgetTotalAmount: {
+              gte: query.minBudget !== undefined ? Number(query.minBudget) : undefined,
+              lte: query.maxBudget !== undefined ? Number(query.maxBudget) : undefined,
+            },
+          }
+        : {}),
     };
 
     // Sort order
@@ -69,12 +83,17 @@ export class DiscoveryService {
         break;
     }
 
-    const { campaigns, total } = await this.repository.discoverCampaigns({
+    const options = {
       where,
       orderBy,
       skip,
       take: limit,
-    });
+    };
+    const load = () => this.repository.discoverCampaigns(options);
+    // Share the directory query only; eligibility below is evaluated for each caller.
+    const { campaigns, total } = this.cache
+      ? await this.cache.wrap(`campaign:discovery:${JSON.stringify(options)}`, load, 30_000)
+      : await load();
 
     // If userId provided, calculate user-specific match info
     let influencerProfile: any = null;
@@ -129,11 +148,20 @@ export class DiscoveryService {
   }
 
   private evaluateEligibility(campaign: any, influencerProfile: any, socialAccounts: any[]) {
-    if (!influencerProfile || !socialAccounts || socialAccounts.length === 0) {
+    const connectedAccounts = (socialAccounts || []).filter(
+      (a) => !a.status || a.status === 'CONNECTED',
+    );
+    if (!influencerProfile || connectedAccounts.length === 0) {
       return {
-        eligibility: 'ELIGIBLE',
-        score: 85,
-        reasons: [{ criterion: 'Profile', result: 'MATCHED', details: 'Sign in with connected accounts to check detailed criteria' }],
+        eligibility: 'NOT_ELIGIBLE',
+        score: 0,
+        reasons: [
+          {
+            criterion: 'Profile',
+            result: 'NOT_MATCHED',
+            details: 'Connect at least one social account to verify campaign eligibility',
+          },
+        ],
       };
     }
 
@@ -147,7 +175,10 @@ export class DiscoveryService {
     // Follower check
     if (minFollowers) {
       totalCriteria++;
-      const maxFollowers = Math.max(...socialAccounts.map((a) => a.followerCount || 0), 0);
+      const maxFollowers = Math.max(
+        ...connectedAccounts.map((a) => Number(a.followerCount ?? a.followersCount ?? 0)),
+        0,
+      );
       if (maxFollowers >= minFollowers) {
         matchedCount++;
         reasons.push({
@@ -167,7 +198,7 @@ export class DiscoveryService {
     // Platform check
     if (campaign.platforms && campaign.platforms.length > 0) {
       totalCriteria++;
-      const userPlatforms = socialAccounts.map((a) => a.platform);
+      const userPlatforms = connectedAccounts.map((a) => a.platform);
       const hasPlatform = campaign.platforms.some((p: string) => userPlatforms.includes(p as any));
       if (hasPlatform) {
         matchedCount++;
@@ -186,10 +217,18 @@ export class DiscoveryService {
     }
 
     // Niche check
-    if (campaign.categories && campaign.categories.length > 0) {
+    const campaignCategories: string[] =
+      (Array.isArray(campaign.categories) && campaign.categories.length > 0
+        ? campaign.categories
+        : Array.isArray(campaign.objective) && campaign.objective.length > 0
+          ? campaign.objective
+          : campaign.industry
+            ? [campaign.industry]
+            : []);
+    if (campaignCategories.length > 0) {
       totalCriteria++;
       const niches = influencerProfile.niches || [];
-      const hasOverlap = campaign.categories.some((c: string) =>
+      const hasOverlap = campaignCategories.some((c: string) =>
         niches.some((n: string) => n.toLowerCase().includes(c.toLowerCase()) || c.toLowerCase().includes(n.toLowerCase())),
       );
       if (hasOverlap) {

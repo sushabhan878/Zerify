@@ -1,4 +1,5 @@
-import { IsBoolean, IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsEmail, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class RegisterInfluencerDto {
   @IsEmail({}, { message: 'Please provide a valid email address' })
@@ -70,6 +71,7 @@ export class RegisterInfluencerDto {
   phoneNumber?: string;
 
   @IsOptional()
+  @IsDateString()
   dob?: Date | string;
 
   @IsOptional()
@@ -87,6 +89,9 @@ export class RegisterInfluencerDto {
   collaborationTypes?: string[];
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
   minPricePerReel?: number;
 
   @IsString()

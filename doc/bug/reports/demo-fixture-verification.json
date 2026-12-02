@@ -1,0 +1,22 @@
+{
+  "recordedAt": "2026-11-04T13:35:09.244Z",
+  "method": "Read-only seed-dashboard-demo.js --verify",
+  "credentialsVerified": 7,
+  "counts": {
+    "users": 7,
+    "campaigns": 6,
+    "invitations": 17,
+    "accepted": 8,
+    "declined": 3,
+    "counterOffers": 3,
+    "pending": 3,
+    "activeCollaborations": 4,
+    "completedCollaborations": 4,
+    "deliverables": 32,
+    "completedDeliverables": 23,
+    "conversations": 17,
+    "messages": 82,
+    "savedCreators": 4,
+    "shortlistedApplications": 2
+  }
+}

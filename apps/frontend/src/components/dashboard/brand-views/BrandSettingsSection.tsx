@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Settings, Building2, Target, ShoppingBag, Users, CreditCard, Sparkles, Loader2, FileCheck } from 'lucide-react';
@@ -25,15 +27,17 @@ const BRAND_TAB_ORDER: BrandTabType[] = ['info', 'goals', 'products', 'creators'
 
 export default function BrandSettingsSection({
   companyName,
-  initialData,
+  initialData: suppliedProfile,
 }: BrandSettingsSectionProps = {}) {
+  // Display summaries are incomplete and must never replace editable settings.
+  const initialData = suppliedProfile?.user ? suppliedProfile : null;
   const [activeTab, setActiveTab] = useState<BrandTabType>('info');
   const [direction, setDirection] = useState<number>(1);
   const [profileData, setProfileData] = useState<any>(() => {
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_brand_profile_cache');
+        const stored = readProfileCache('brand');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -41,37 +45,41 @@ export default function BrandSettingsSection({
   });
   const [loading, setLoading] = useState(() => {
     if (initialData) return false;
-    if (typeof window !== 'undefined') {
-      return !localStorage.getItem('zerify_brand_profile_cache');
-    }
-    return false;
+    return true;
   });
   const [completion, setCompletion] = useState(() => profileData?.completionPercentage ?? 65);
+  const [hasFreshProfile, setHasFreshProfile] = useState(Boolean(initialData));
+  const [loadError, setLoadError] = useState('');
 
-  const fetchProfile = async (silent = false) => {
+  const fetchProfile = async (silent = false, signal?: AbortSignal) => {
+    if (!silent) setLoading(true);
+    setLoadError('');
     try {
       const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/profile`, {
+        signal,
         headers: {
           Authorization: token ? `Bearer ${token}` : '',
         },
       });
 
+      if (!res.ok) throw new Error('Could not load your settings. Please try again.');
       if (res.ok) {
         const data = await res.json();
         setProfileData(data);
+        setHasFreshProfile(true);
         if (data.completionPercentage !== undefined) {
           setCompletion(data.completionPercentage);
         }
         try {
-          localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(data));
+          writeProfileCache('brand', JSON.stringify(data));
           window.dispatchEvent(new Event('zerify_brand_profile_update'));
         } catch (err) {}
       }
     } catch (e) {
-      // Ignore
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setLoadError('Could not load your settings. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -84,11 +92,13 @@ export default function BrandSettingsSection({
         setCompletion(initialData.completionPercentage);
       }
       setLoading(false);
+      setHasFreshProfile(true);
     }
   }, [initialData]);
 
   useEffect(() => {
-    const cached = typeof window !== 'undefined' ? localStorage.getItem('zerify_brand_profile_cache') : null;
+    const controller = new AbortController();
+    const cached = typeof window !== 'undefined' ? readProfileCache('brand') : null;
     let hasCache = false;
     if (cached) {
       try {
@@ -97,11 +107,11 @@ export default function BrandSettingsSection({
         if (parsed.completionPercentage !== undefined) {
           setCompletion(parsed.completionPercentage);
         }
-        setLoading(false);
         hasCache = true;
       } catch (e) {}
     }
-    fetchProfile(hasCache);
+    void fetchProfile(hasCache, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const tabs = [
@@ -130,7 +140,7 @@ export default function BrandSettingsSection({
     }
     // Background refresh without blocking UI
     setTimeout(() => {
-      fetchProfile();
+      void fetchProfile(true);
     }, 50);
   };
 
@@ -139,6 +149,15 @@ export default function BrandSettingsSection({
       <div className="p-12 text-center text-slate-400 flex items-center justify-center gap-3">
         <Loader2 className="w-5 h-5 text-purple-400 animate-spin" />
         <span className="text-xs font-semibold">Loading Brand Profile Settings...</span>
+      </div>
+    );
+  }
+
+  if (!hasFreshProfile) {
+    return (
+      <div role="alert" className="p-8 rounded-xl border border-red-500/20 bg-red-500/5 text-sm text-slate-300 light:text-slate-700">
+        <p>{loadError || 'Settings changed while loading. Please try again.'}</p>
+        <button type="button" onClick={() => void fetchProfile()} className="mt-3 px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 disabled:opacity-50">Retry</button>
       </div>
     );
   }

@@ -1,5 +1,7 @@
 'use client';
 
+import { useReadRefresh } from '@/hooks/useReadRefresh';
+
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import DealsKpiBanner from './deals/DealsKpiBanner';
@@ -81,6 +83,8 @@ export default function ActiveDealsSection() {
       setIsLoading(false);
     }
   }, []);
+
+  useReadRefresh('campaigns', () => loadDealsAndCampaigns());
 
   useEffect(() => {
     loadDealsAndCampaigns();
@@ -178,7 +182,7 @@ export default function ActiveDealsSection() {
         }
         return 0; // Default newest
       });
-  }, [deals, activeTab, selectedCampaignId, searchQuery, sortBy]);
+  }, [deals, activeTab, selectedCampaignId, searchQuery, sortBy, convert]);
 
   return (
     <div className="space-y-6">

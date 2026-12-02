@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, UnauthorizedException, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
+import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { InfluencerRepository } from './influencer.repository';
 import { UpdateInfluencerProfileDto } from './dto/update-profile.dto';
 
@@ -8,20 +8,11 @@ import { UpdateInfluencerProfileDto } from './dto/update-profile.dto';
 export class InfluencerService {
   constructor(
     private readonly influencerRepository: InfluencerRepository,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: ReadCacheService,
   ) {}
 
-  private async clearCache(userId?: string) {
-    try {
-      if (userId) {
-        await this.cacheManager.del(`influencer:profile:${userId}`);
-        await this.cacheManager.del(`influencer:analytics:${userId}`);
-      }
-      await this.cacheManager.del(`influencer:profile:first`);
-      await this.cacheManager.del(`influencer:analytics:default`);
-    } catch (e) {
-      console.warn('Cache purge error:', e);
-    }
+  private async clearCache() {
+    await this.cacheManager.invalidate(['profiles', 'directory', 'campaigns']);
   }
 
   private calculateCompletionPercentage(profile: any): number {
@@ -91,24 +82,12 @@ export class InfluencerService {
   }
 
   async getProfile(userId?: string) {
-    const cacheKey = `influencer:profile:${userId || 'first'}`;
-
-    try {
-      const cachedProfile = await this.cacheManager.get(cacheKey);
-      if (cachedProfile) {
-        return cachedProfile;
-      }
-    } catch (e) {
-      console.warn('Cache read error, falling back to database:', e);
-    }
+    if (!userId) throw new UnauthorizedException('Authentication required');
+    // Full profiles contain bank details and credentials. Cache only the summary endpoint.
 
     let profile: any = null;
     if (userId) {
       profile = await this.influencerRepository.findByUserId(userId);
-    }
-
-    if (!profile) {
-      profile = await this.influencerRepository.findFirstProfile();
     }
 
     if (!profile) {
@@ -127,31 +106,27 @@ export class InfluencerService {
       completionPercentage,
     };
 
-    try {
-      await this.cacheManager.set(cacheKey, result, 300 * 1000);
-    } catch (e) {
-      console.warn('Cache write error:', e);
-    }
-
     return result;
   }
 
   async updateProfile(userId: string | undefined, dto: UpdateInfluencerProfileDto) {
-    let targetUserId = userId;
+    if (!userId) throw new UnauthorizedException('Authentication required');
+    const targetUserId = userId;
 
-    if (!targetUserId) {
-      const firstProfile = await this.influencerRepository.findFirstProfile();
-      if (firstProfile) {
-        targetUserId = firstProfile.userId;
-      } else {
-        throw new NotFoundException('No target influencer profile found to update');
-      }
-    }
+    // Strip server-computed metrics so callers cannot spoof verified follower/engagement stats.
+    const {
+      totalFollowers: _tf,
+      totalReach: _tr,
+      avgEngagementRate: _aer,
+      completionPercentage: _cp,
+      isOnboardingCompleted: _ioc,
+      ...safeDto
+    } = dto as any;
 
     try {
-      await this.influencerRepository.updateProfile(targetUserId, dto);
+      await this.influencerRepository.updateProfile(targetUserId, safeDto);
       const result = await this.syncAndSaveCompletionPercentage(targetUserId);
-      await this.clearCache(targetUserId);
+      await this.clearCache();
       return result;
     } catch (err: any) {
       console.error('Error updating influencer profile:', err);
@@ -163,7 +138,7 @@ export class InfluencerService {
     const profile = await this.getProfile(userId);
     await this.influencerRepository.syncConnectedAccounts(profile.id, accounts);
     const result = await this.syncAndSaveCompletionPercentage(profile.userId);
-    await this.clearCache(profile.userId);
+    await this.clearCache();
     return result;
     }
 
@@ -171,7 +146,7 @@ export class InfluencerService {
     const profile = await this.getProfile(userId);
     await this.influencerRepository.syncPastDeliverables(profile.id, items);
     const result = await this.syncAndSaveCompletionPercentage(profile.userId);
-    await this.clearCache(profile.userId);
+    await this.clearCache();
     return result;
   }
 
@@ -179,46 +154,23 @@ export class InfluencerService {
     const profile = await this.getProfile(userId);
     await this.influencerRepository.upsertPaymentDetails(profile.id, paymentDto);
     const result = await this.syncAndSaveCompletionPercentage(profile.userId);
-    await this.clearCache(profile.userId);
+    await this.clearCache();
     return result;
   }
 
   async getDiscoveryInfluencers() {
-    const cacheKey = 'influencer:discovery:all';
-    try {
-      const cached = await this.cacheManager.get<any>(cacheKey);
-      if (cached) return cached;
-    } catch (e) {}
-
-    const influencers = await this.influencerRepository.findAllForDiscovery();
-
-    try {
-      await this.cacheManager.set(cacheKey, influencers, 60 * 1000);
-    } catch (e) {}
-
-    return influencers;
+    return this.cacheManager.wrap('influencer:discovery:all', () => this.influencerRepository.findAllForDiscovery(), 60_000);
   }
 
   async getInfluencerAnalytics(userId?: string) {
-    const cacheKey = `influencer:analytics:${userId || 'default'}`;
-    try {
-      const cached = await this.cacheManager.get(cacheKey);
-      if (cached) return cached;
-    } catch (e) {}
-
-    const data = await this.influencerRepository.getInfluencerAnalyticsData(userId);
-
-    try {
-      await this.cacheManager.set(cacheKey, data, 60 * 1000);
-    } catch (e) {}
-
-    return data;
+    if (!userId) throw new UnauthorizedException('Authentication required');
+    return this.cacheManager.wrap(`influencer:analytics:${userId}`, () => this.influencerRepository.getInfluencerAnalyticsData(userId), 60_000);
   }
 
   async recalculateAggregatedMetrics(userId?: string) {
     const profile = await this.getProfile(userId);
     const metrics = await this.influencerRepository.calculateAndStoreAggregatedMetrics(profile.id);
-    await this.clearCache(profile.userId);
+    await this.clearCache();
     return metrics;
   }
 }

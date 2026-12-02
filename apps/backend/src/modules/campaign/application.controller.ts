@@ -47,18 +47,19 @@ export class ApplicationController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Brand lists all applications for their campaign' })
   async listCampaignApplications(
+    @Req() req: any,
     @Param('campaignId') campaignId: string,
     @Query('status') status?: ApplicationStatus,
   ) {
-    return this.applicationService.listApplicationsForCampaign(campaignId, status);
+    return this.applicationService.listApplicationsForCampaign(campaignId, req.user.id, status);
   }
 
   @Get('applications/:applicationId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get application details' })
-  async getApplicationDetails(@Param('applicationId') applicationId: string) {
-    return this.applicationService.getApplicationDetails(applicationId);
+  async getApplicationDetails(@Req() req: any, @Param('applicationId') applicationId: string) {
+    return this.applicationService.getApplicationDetails(applicationId, req.user.id);
   }
 
   @Post('applications/:applicationId/withdraw')
@@ -85,8 +86,8 @@ export class ApplicationController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Brand shortlists applicant' })
-  async shortlistApplication(@Param('applicationId') applicationId: string) {
-    return this.applicationService.shortlistApplication(applicationId);
+  async shortlistApplication(@Req() req: any, @Param('applicationId') applicationId: string) {
+    return this.applicationService.shortlistApplication(applicationId, req.user.id);
   }
 
   @Post('applications/:applicationId/reject')
@@ -94,9 +95,10 @@ export class ApplicationController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Brand rejects applicant' })
   async rejectApplication(
+    @Req() req: any,
     @Param('applicationId') applicationId: string,
     @Body('notes') notes?: string,
   ) {
-    return this.applicationService.rejectApplication(applicationId, notes);
+    return this.applicationService.rejectApplication(applicationId, req.user.id, notes);
   }
 }

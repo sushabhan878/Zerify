@@ -57,21 +57,33 @@ export class PayoutService {
     bankName?: string;
     accountLast4?: string;
     ifscCode?: string;
+    trustedAdminUpdate?: boolean;
   }) {
     if (params.accountLast4 && !/^\d{4}$/.test(params.accountLast4)) {
       throw new BadRequestException('accountLast4 must be exactly four digits');
     }
 
+    const existing = await this.repository.findBeneficiaryByInfluencer(params.influencerProfileId);
+    const kycStatus = params.trustedAdminUpdate
+      ? params.kycStatus ?? existing?.kycStatus ?? 'PENDING'
+      : 'PENDING';
+    const beneficiaryStatus = params.trustedAdminUpdate
+      ? params.beneficiaryStatus ?? existing?.beneficiaryStatus ?? 'PENDING'
+      : 'PENDING';
+    const providerBeneficiaryId = params.trustedAdminUpdate
+      ? params.providerBeneficiaryId ?? existing?.providerBeneficiaryId ?? null
+      : existing?.providerBeneficiaryId ?? null;
+
     return this.repository.upsertBeneficiary(params.influencerProfileId, {
       provider: params.provider ?? 'CASHFREE',
-      providerBeneficiaryId: params.providerBeneficiaryId ?? null,
-      kycStatus: params.kycStatus ?? 'PENDING',
-      beneficiaryStatus: params.beneficiaryStatus ?? 'PENDING',
+      providerBeneficiaryId,
+      kycStatus,
+      beneficiaryStatus,
       accountHolderName: params.accountHolderName ?? null,
       bankName: params.bankName ?? null,
       accountLast4: params.accountLast4 ?? null,
       ifscCode: params.ifscCode ?? null,
-      verifiedAt: params.kycStatus === 'VERIFIED' ? new Date() : null,
+      verifiedAt: params.trustedAdminUpdate && kycStatus === 'VERIFIED' ? new Date() : null,
     });
   }
 
@@ -144,51 +156,77 @@ export class PayoutService {
       }
     }
 
-    // A payout may never exceed what the influencer has actually earned; the
-    // ledger balance is the authority, not a client-supplied number.
-    const payableBalance = await this.ledger.getBalance({
-      ownerType: 'INFLUENCER',
-      ownerId: params.influencerProfileId,
-      accountType: 'INFLUENCER_PAYABLE' as any,
-      currency,
-    });
-
-    const grossMinor = params.amount
-      ? BigInt(toMinor(params.amount, currency))
-      : payableBalance;
-
-    if (grossMinor <= 0n) {
-      throw new BadRequestException('Nothing payable for this influencer');
+    if (params.amount !== undefined && Number(params.amount) <= 0) {
+      throw new BadRequestException('Payout amount must be positive');
     }
-    if (grossMinor > payableBalance) {
-      throw new ConflictException(
-        `Requested payout exceeds the influencer's payable balance`,
+
+    // Reserve balance + post ledger hold atomically under an influencer row lock before dispatching
+    const tdsPercent = params.tdsPercent ?? 10;
+    const payout = await this.repository.runInTransaction(async (client) => {
+      await (this.repository as any).lockInfluencerRow?.(params.influencerProfileId, client);
+
+      const payableBalance = await this.ledger.getBalance(
+        {
+          ownerType: 'INFLUENCER',
+          ownerId: params.influencerProfileId,
+          accountType: 'INFLUENCER_PAYABLE' as any,
+          currency,
+        },
+        client,
       );
-    }
 
-    // TDS is withheld at source; the influencer receives the net amount.
-    const tdsPercent = params.tdsPercent ?? 0;
-    const tdsAmountMinor =
-      tdsPercent > 0
-        ? (grossMinor * BigInt(Math.round(tdsPercent * 100))) / 10000n
-        : 0n;
-    const netPayoutMinor = grossMinor - tdsAmountMinor;
+      const grossMinor =
+        params.amount !== undefined ? BigInt(toMinor(params.amount, currency)) : payableBalance;
 
-    const payout = await this.repository.createPayout({
-      influencerProfileId: params.influencerProfileId,
-      campaignId: params.campaignId ?? null,
-      beneficiaryId: beneficiary.id,
-      provider: beneficiary.provider ?? 'CASHFREE',
-      amountMinor: netPayoutMinor,
-      currency,
-      grossAmountMinor: grossMinor,
-      tdsAmountMinor,
-      netPayoutMinor,
-      taxCategory: tdsAmountMinor > 0n ? 'TDS_194J' : null,
-      invoiceReference: params.invoiceReference ?? null,
-      idempotencyKey:
-        params.idempotencyKey ??
-        `payout:${params.influencerProfileId}:${params.campaignId ?? 'wallet'}:${grossMinor}`,
+      if (grossMinor <= 0n) {
+        throw new BadRequestException('Nothing payable for this influencer');
+      }
+      if (grossMinor > payableBalance) {
+        throw new ConflictException(
+          `Requested payout exceeds the influencer's payable balance`,
+        );
+      }
+
+      // TDS is withheld at source; both net payout and TDS reserve leave INFLUENCER_PAYABLE.
+      const tdsAmountMinor =
+        tdsPercent > 0
+          ? (grossMinor * BigInt(Math.round(tdsPercent * 100))) / 10000n
+          : 0n;
+      const netPayoutMinor = grossMinor - tdsAmountMinor;
+
+      const created = await this.repository.createPayout(
+        {
+          influencerProfileId: params.influencerProfileId,
+          campaignId: params.campaignId ?? null,
+          beneficiaryId: beneficiary.id,
+          provider: beneficiary.provider ?? 'CASHFREE',
+          amountMinor: netPayoutMinor,
+          currency,
+          grossAmountMinor: grossMinor,
+          tdsAmountMinor,
+          netPayoutMinor,
+          taxCategory: tdsAmountMinor > 0n ? 'TDS_194J' : null,
+          invoiceReference: params.invoiceReference ?? null,
+          idempotencyKey:
+            params.idempotencyKey ??
+            `payout:${params.influencerProfileId}:${params.campaignId ?? 'wallet'}:${grossMinor}`,
+        },
+        client,
+      );
+
+      await this.ledger.recordPayoutInitiated(
+        {
+          payoutId: created.id,
+          influencerProfileId: created.influencerProfileId,
+          campaignId: created.campaignId,
+          netAmountMinor: netPayoutMinor,
+          tdsAmountMinor,
+          currency: created.currency,
+        },
+        client,
+      );
+
+      return created;
     });
 
     // The provider call happens outside any transaction: a network round trip
@@ -224,12 +262,39 @@ export class PayoutService {
     }
 
     const provider = this.providerFactory.getProvider(payout.provider);
-    const result = await provider.createPayout({
-      payoutId: payout.id,
-      beneficiaryReference: beneficiary.providerBeneficiaryId,
-      amountMinor: Number(payout.amountMinor),
-      currency: payout.currency,
-    });
+    let result: { providerPayoutId: string; status: string; raw?: unknown };
+    try {
+      result = await provider.createPayout({
+        payoutId: payout.id,
+        beneficiaryReference: beneficiary.providerBeneficiaryId,
+        amountMinor: Number(payout.amountMinor),
+        currency: payout.currency,
+      });
+    } catch (err) {
+      await this.repository.runInTransaction(async (client) => {
+        await this.repository.updatePayout(
+          payout.id,
+          {
+            status: PayoutStatus.FAILED,
+            failureReason: (err as Error)?.message?.slice(0, 500) ?? 'Dispatch failed',
+            attempts: payout.attempts + 1,
+            lastAttemptAt: new Date(),
+          },
+          client,
+        );
+        await this.ledger.recordPayoutFailed(
+          {
+            payoutId: payout.id,
+            influencerProfileId: payout.influencerProfileId,
+            netAmountMinor: payout.amountMinor,
+            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
+            currency: payout.currency,
+          },
+          client,
+        );
+      });
+      throw err;
+    }
 
     const status = this.mapProviderPayoutStatus(result.status);
 
@@ -263,19 +328,19 @@ export class PayoutService {
         client,
       );
 
-      // The payable is only released once the provider has accepted the
-      // instruction; a PENDING acknowledgement leaves books untouched.
-      if (status === PayoutStatus.PROCESSING || status === PayoutStatus.COMPLETED) {
-        await this.ledger.postPayoutRelease(
+      if (status === PayoutStatus.FAILED) {
+        await this.ledger.recordPayoutFailed(
           {
             payoutId: payout.id,
             influencerProfileId: payout.influencerProfileId,
-            campaignId: payout.campaignId,
-            amountMinor: payout.amountMinor,
+            netAmountMinor: payout.amountMinor,
+            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
             currency: payout.currency,
           },
           client,
         );
+      } else if (status === PayoutStatus.COMPLETED) {
+        await this.onPayoutCompleted(updated, client);
       }
 
       return updated;
@@ -360,6 +425,17 @@ export class PayoutService {
 
       if (status === PayoutStatus.COMPLETED) {
         await this.onPayoutCompleted(updated, client);
+      } else if (status === PayoutStatus.FAILED) {
+        await this.ledger.recordPayoutFailed(
+          {
+            payoutId: payout.id,
+            influencerProfileId: payout.influencerProfileId,
+            netAmountMinor: payout.amountMinor,
+            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
+            currency: payout.currency,
+          },
+          client,
+        );
       }
 
       return updated;
@@ -373,7 +449,8 @@ export class PayoutService {
     const finance = await this.repository.findCampaignFinance(payout.campaignId, client);
     if (!finance) return;
 
-    const paidOutAmountMinor = finance.paidOutAmountMinor + payout.amountMinor;
+    const paidGrossMinor = payout.grossAmountMinor ?? payout.amountMinor;
+    const paidOutAmountMinor = finance.paidOutAmountMinor + paidGrossMinor;
     await this.repository.upsertCampaignFinance(
       payout.campaignId,
       {
@@ -390,15 +467,20 @@ export class PayoutService {
   }
 
   private mapProviderPayoutStatus(status: string): PayoutStatus {
-    switch (status) {
+    switch ((status || '').toUpperCase()) {
+      case 'PENDING':
+        return PayoutStatus.PENDING;
       case 'COMPLETED':
+      case 'SUCCESS':
         return PayoutStatus.COMPLETED;
       case 'PROCESSING':
         return PayoutStatus.PROCESSING;
       case 'FAILED':
+      case 'REVERSED':
+      case 'REJECTED':
         return PayoutStatus.FAILED;
       default:
-        return PayoutStatus.PROCESSING;
+        return PayoutStatus.PENDING;
     }
   }
 }

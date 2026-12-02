@@ -1,5 +1,6 @@
 'use client';
 
+import { readProfileCache } from '@/lib/profile-cache';
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import {
   SupportedCurrency,
@@ -73,14 +74,12 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {}
 
-      const isBrandContext =
-        userRole === 'BRAND' ||
-        (typeof window !== 'undefined' && window.location.pathname.startsWith('/dashboard'));
+      const isBrandContext = userRole === 'BRAND';
 
       if (isBrandContext) {
         // Priority 1: Brand profile currency in DB / cache
         try {
-          const brandCache = localStorage.getItem('zerify_brand_profile_cache');
+          const brandCache = readProfileCache('brand');
           if (brandCache) {
             const parsed = JSON.parse(brandCache);
             if (parsed.currency) {
@@ -110,7 +109,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const influencerCache = localStorage.getItem('zerify_influencer_profile_cache');
+        const influencerCache = readProfileCache('influencer');
         if (influencerCache) {
           const parsed = JSON.parse(influencerCache);
           if (parsed.currency) {
@@ -149,7 +148,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
         const localCachedRates = localStorage.getItem('zerify_cached_fx_rates');
         if (localCachedRates) {
           const parsed = JSON.parse(localCachedRates);
-          if (parsed.rates) {
+          if (parsed.rates && Number.isFinite(parsed.expiresAt) && parsed.expiresAt > Date.now()) {
             setRates(parsed.rates);
             setLastUpdated(parsed.timestamp || null);
           }
@@ -180,6 +179,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
               JSON.stringify({
                 rates: ratesData.rates,
                 timestamp: ratesData.rateTimestamp,
+                expiresAt: Date.now() + 300_000,
               })
             );
           } catch (e) {}
@@ -190,13 +190,12 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
         try {
           const uStr = localStorage.getItem('zerify_user');
           if (uStr && JSON.parse(uStr).role === 'BRAND') roleIsBrand = true;
-          if (typeof window !== 'undefined' && window.location.pathname.startsWith('/dashboard')) roleIsBrand = true;
         } catch (e) {}
 
         let resolvedCurrency = userPref ? normalizeCurrency(userPref) : DEFAULT_CURRENCY;
         if (roleIsBrand) {
           try {
-            const bCache = localStorage.getItem('zerify_brand_profile_cache');
+            const bCache = readProfileCache('brand');
             if (bCache) {
               const parsed = JSON.parse(bCache);
               if (parsed.currency) {

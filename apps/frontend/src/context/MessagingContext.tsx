@@ -20,6 +20,9 @@ import {
   useConversationMessages,
 } from '@/hooks/useConversationMessages';
 import { useToast } from '@/components/ui/Toast';
+import { invalidateReadGroups } from '@/lib/query-cache';
+import { forgetMessageCache } from '@/lib/message-cache';
+import { useReconnectEffect } from '@/hooks/useReconnectEffect';
 
 export interface PeerPresence {
   online: boolean;
@@ -87,12 +90,21 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('zerify_user');
-      if (raw) setCurrentUserId(JSON.parse(raw)?.id ?? null);
-    } catch {
-      setCurrentUserId(null);
-    }
+    const loadUser = () => {
+      try {
+        const raw = localStorage.getItem('zerify_user');
+        setCurrentUserId(raw ? (JSON.parse(raw)?.id ?? null) : null);
+      } catch {
+        setCurrentUserId(null);
+      }
+    };
+    loadUser();
+    window.addEventListener('zerify_auth_change', loadUser);
+    window.addEventListener('storage', loadUser);
+    return () => {
+      window.removeEventListener('zerify_auth_change', loadUser);
+      window.removeEventListener('storage', loadUser);
+    };
   }, []);
 
   const { connectionStatus, on, emit } = useMessagingSocket(Boolean(currentUserId));
@@ -131,6 +143,10 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [searchQuery, currentUserId, refreshConversations]);
 
+  useEffect(() => {
+    setTotalUnread(conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0));
+  }, [conversations]);
+
   const setActiveConversationId = useCallback(
     (id: string | null) => {
       const previous = activeRef.current;
@@ -144,11 +160,9 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       MessagingService.markRead(id).catch(() => undefined);
 
       // Zero the badge locally; the server has already reset the counter.
-      setConversations((prev) => {
-        const next = prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c));
-        setTotalUnread(next.reduce((sum, c) => sum + (c.unreadCount || 0), 0));
-        return next;
-      });
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)),
+      );
     },
     [emit],
   );
@@ -194,11 +208,14 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       }),
 
       on('conversation:updated', (p: any) => {
+        if (p?.lastMessage?.type === 'SYSTEM') void invalidateReadGroups(['campaigns', 'reviews', 'directory']);
+        if (p?.conversationId && p.conversationId !== activeRef.current) forgetMessageCache(p.conversationId);
         if (!p?.conversationId) return;
+        let needsRefresh = false;
         setConversations((prev) => {
           const index = prev.findIndex((c) => c.id === p.conversationId);
           if (index < 0) {
-            refreshConversations();
+            needsRefresh = true;
             return prev;
           }
           const isActive = p.conversationId === activeRef.current;
@@ -213,10 +230,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
                   ? 0
                   : (p.unreadCount ?? prev[index].unreadCount),
           };
-          const next = [updated, ...prev.filter((_, i) => i !== index)];
-          setTotalUnread(next.reduce((sum, c) => sum + (c.unreadCount || 0), 0));
-          return next;
+          return [updated, ...prev.filter((_, i) => i !== index)];
         });
+        if (needsRefresh) {
+          void refreshConversations();
+        }
       }),
 
       on('typing:start', (p: any) => {
@@ -282,20 +300,14 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   }, [connectionStatus, conversations, emit]);
 
   // On reconnect, re-join and pull anything missed while offline (PRD §49–50).
-  const wasConnected = useRef(false);
-  useEffect(() => {
-    if (connectionStatus === 'CONNECTED') {
-      if (wasConnected.current && activeRef.current) {
-        emit(WS.JOIN, { conversationId: activeRef.current });
-        emit(WS.SYNC, {
-          conversationId: activeRef.current,
-          afterSequence: store.highestSequence,
-        });
-        refreshConversations();
-      }
-      wasConnected.current = true;
+  useReconnectEffect(connectionStatus, () => {
+    void invalidateReadGroups(['profiles', 'campaigns', 'reviews', 'directory']);
+    if (activeRef.current) {
+      emit(WS.JOIN, { conversationId: activeRef.current });
+      emit(WS.SYNC, { conversationId: activeRef.current, afterSequence: store.highestSequence });
     }
-  }, [connectionStatus, emit, store.highestSequence, refreshConversations]);
+    void refreshConversations();
+  });
 
   // ------------------------------------------------------------------ actions
 
@@ -334,7 +346,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         type: 'TEXT',
         content: trimmed,
         clientMessageId,
-        sequenceNumber: Number.MAX_SAFE_INTEGER,
+        sequenceNumber: store.highestSequence + 1,
         createdAt: new Date().toISOString(),
         attachments: [],
         deliveryState: 'SENDING',

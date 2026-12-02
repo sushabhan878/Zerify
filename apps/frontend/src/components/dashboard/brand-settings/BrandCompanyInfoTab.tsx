@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Building2, Globe, MapPin, Calendar, FileText, Check, Loader2, Sparkles, Instagram, Linkedin, Twitter, Youtube, Camera, Pencil, Upload, Trash2, Plus, Link as LinkIcon, Coins } from 'lucide-react';
@@ -104,7 +106,7 @@ export default function BrandCompanyInfoTab({ initialData, onSaveSuccess }: Bran
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_brand_profile_cache');
+        const stored = readProfileCache('brand');
         if (stored) return JSON.parse(stored);
       } catch (e) { }
     }
@@ -284,7 +286,7 @@ export default function BrandCompanyInfoTab({ initialData, onSaveSuccess }: Bran
 
       // Sync local storage & trigger real-time UI updates
       try {
-        localStorage.setItem('zerify_brand_profile_cache', JSON.stringify(updatedProfile));
+        writeProfileCache('brand', JSON.stringify(updatedProfile));
         localStorage.setItem('zerify_preferred_currency', updatedProfile.currency || currency);
         window.dispatchEvent(new Event('zerify_brand_profile_update'));
         window.dispatchEvent(new Event('zerify_currency_change'));

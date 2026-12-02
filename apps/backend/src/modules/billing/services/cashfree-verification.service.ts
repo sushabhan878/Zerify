@@ -56,11 +56,17 @@ export class CashfreeVerificationService {
   }
 
   private get clientId(): string {
-    return this.configService.get<string>('CASHFREE_CLIENT_ID', '');
+    return (
+      this.configService.get<string>('CASHFREE_VERIFICATION_CLIENT_ID', '') ||
+      this.configService.get<string>('CASHFREE_CLIENT_ID', '')
+    );
   }
 
   private get clientSecret(): string {
-    return this.configService.get<string>('CASHFREE_CLIENT_SECRET', '');
+    return (
+      this.configService.get<string>('CASHFREE_VERIFICATION_CLIENT_SECRET', '') ||
+      this.configService.get<string>('CASHFREE_CLIENT_SECRET', '')
+    );
   }
 
   /**
@@ -77,10 +83,10 @@ export class CashfreeVerificationService {
       return this.simulateSandboxResponse(gstin, businessName);
     }
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
 
+    try {
       const response = await fetch(this.endpoint, {
         method: 'POST',
         headers: {
@@ -91,8 +97,6 @@ export class CashfreeVerificationService {
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
-
-      clearTimeout(timeoutId);
 
       const data: any = await response.json().catch(() => ({}));
 
@@ -137,6 +141,8 @@ export class CashfreeVerificationService {
         failureCode: err.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR',
         errorMessage: err.name === 'AbortError' ? 'Verification request timed out.' : 'Failed to reach verification provider.',
       };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 

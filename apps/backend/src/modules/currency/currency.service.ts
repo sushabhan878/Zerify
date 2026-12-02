@@ -1,6 +1,6 @@
-import { Injectable, Logger, Inject, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, Inject, OnModuleInit, BadRequestException } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
+import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { PrismaService } from '../../database/prisma.service';
 import {
   SUPPORTED_CURRENCIES,
@@ -43,6 +43,7 @@ const CURRENCY_FLAGS: Record<string, string> = {
 @Injectable()
 export class CurrencyService implements OnModuleInit {
   private readonly logger = new Logger(CurrencyService.name);
+  private ratesInFlight?: Promise<unknown>;
 
   // In-memory fallback cache
   private memoryRatesCache: {
@@ -57,7 +58,7 @@ export class CurrencyService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly oerProvider: OpenExchangeRatesProvider,
     private readonly frankfurterProvider: FrankfurterProvider,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: ReadCacheService,
   ) {}
 
   async onModuleInit() {
@@ -148,14 +149,31 @@ export class CurrencyService implements OnModuleInit {
    * Fetches latest exchange rates against base currency (default USD)
    * Stored in and retrieved from exchange_rates table in DB (PRD §16)
    */
-  async getRates(baseCurrency: string = DEFAULT_PLATFORM_CURRENCY): Promise<{
+  async getRates(baseCurrency: string = DEFAULT_PLATFORM_CURRENCY) {
+    // Different base currencies share one USD snapshot. Coalesce the cold provider load.
+    if (this.ratesInFlight) await this.ratesInFlight.catch(() => undefined);
+    const pending = this.loadRates(baseCurrency);
+    this.ratesInFlight = pending;
+    try { return await pending; }
+    finally { if (this.ratesInFlight === pending) this.ratesInFlight = undefined; }
+  }
+
+  private assertSupportedCurrency(code: string): string {
+    const upper = (code || '').toUpperCase().trim();
+    if (!SUPPORTED_CURRENCIES.some((c) => c.code === upper)) {
+      throw new BadRequestException(`Unsupported currency code: ${code}`);
+    }
+    return upper;
+  }
+
+  private async loadRates(baseCurrency: string): Promise<{
     base: string;
     rates: Record<string, number>;
     provider: string;
     rateTimestamp: string;
     isCached: boolean;
   }> {
-    const baseUpper = (baseCurrency || 'USD').toUpperCase().trim();
+    const baseUpper = this.assertSupportedCurrency(baseCurrency || 'USD');
     const cacheKey = `fx_rates_usd_v1`;
 
     let usdRatesData: {
@@ -176,10 +194,11 @@ export class CurrencyService implements OnModuleInit {
       // Ignore cache manager error
     }
 
-    // 2. Check local memory cache if still fresh (< 1 hour)
+    // 2. Check local memory cache if still fresh (< 1 hour, or 60s for baseline fallback)
     if (!usdRatesData && this.memoryRatesCache) {
+      const ttl = this.memoryRatesCache.provider === 'baseline_fallback' ? 60_000 : FX_CACHE_TTL_MS;
       const age = Date.now() - this.memoryRatesCache.fetchedAt;
-      if (age < FX_CACHE_TTL_MS) {
+      if (age < ttl) {
         usdRatesData = this.memoryRatesCache;
         isCached = true;
       }
@@ -197,16 +216,23 @@ export class CurrencyService implements OnModuleInit {
           orderBy: { fetchedAt: 'desc' },
         });
 
-        if (dbRates && dbRates.length >= 10) {
+        if (dbRates && dbRates.length > 0) {
           const ratesMap: Record<string, number> = { USD: 1 };
+          // Results are ordered newest-first; keep the freshest rate per currency.
           for (const item of dbRates) {
-            ratesMap[item.quoteCurrency] = Number(item.rate);
+            if (!(item.quoteCurrency in ratesMap)) {
+              ratesMap[item.quoteCurrency] = Number(item.rate);
+            }
           }
           usdRatesData = {
             rates: { ...BASELINE_USD_RATES, ...ratesMap },
             provider: dbRates[0].provider || 'database_cache',
             timestamp: dbRates[0].rateTimestamp.toISOString(),
           };
+          // Warm the faster caches without extending the database snapshot's lifetime.
+          const fetchedAt = Math.min(...dbRates.map((rate) => rate.fetchedAt.getTime()));
+          this.memoryRatesCache = { base: 'USD', ...usdRatesData, fetchedAt };
+          await this.cacheManager.set(cacheKey, JSON.stringify(usdRatesData), Math.max(1, FX_CACHE_TTL_MS - (Date.now() - fetchedAt)));
           isCached = true;
         }
       } catch (err: any) {
@@ -252,7 +278,8 @@ export class CurrencyService implements OnModuleInit {
         };
       }
 
-      // Store in memory cache & cache manager
+      // Store in memory cache & cache manager (short 60s TTL for emergency baseline fallback)
+      const cacheTtlMs = usdRatesData.provider === 'baseline_fallback' ? 60_000 : FX_CACHE_TTL_MS;
       this.memoryRatesCache = {
         base: 'USD',
         ...usdRatesData,
@@ -260,19 +287,18 @@ export class CurrencyService implements OnModuleInit {
       };
 
       try {
-        await this.cacheManager.set(cacheKey, JSON.stringify(usdRatesData), FX_CACHE_TTL_MS);
+        await this.cacheManager.set(cacheKey, JSON.stringify(usdRatesData), cacheTtlMs);
       } catch (e) {}
 
-      // Persist latest exchange rates to database asynchronously (PRD §16)
-      const currentRatesData = usdRatesData;
-      const rateTimestampDate = new Date(currentRatesData.timestamp);
-      const safeTimestamp = isNaN(rateTimestampDate.getTime()) ? new Date() : rateTimestampDate;
+      if (usdRatesData.provider !== 'baseline_fallback') {
+        // Persist latest exchange rates to database asynchronously (PRD §16)
+        const currentRatesData = usdRatesData;
+        const rateTimestampDate = new Date(currentRatesData.timestamp);
+        const safeTimestamp = isNaN(rateTimestampDate.getTime()) ? new Date() : rateTimestampDate;
 
-      // Fire and forget rate persistence to avoid blocking request
-      (async () => {
-        try {
-          for (const [quote, rateVal] of Object.entries(currentRatesData.rates)) {
-            await this.prisma.exchangeRate.upsert({
+        Promise.all(
+          Object.entries(currentRatesData.rates).map(([quote, rateVal]) =>
+            this.prisma.exchangeRate.upsert({
               where: {
                 baseCurrency_quoteCurrency_provider_rateTimestamp: {
                   baseCurrency: 'USD',
@@ -293,12 +319,10 @@ export class CurrencyService implements OnModuleInit {
                 rateTimestamp: safeTimestamp,
                 fetchedAt: new Date(),
               },
-            });
-          }
-        } catch (e: any) {
-          // Ignore unique collision or transient DB error
-        }
-      })();
+            }),
+          ),
+        ).catch(() => {});
+      }
     }
 
     // If base currency is USD, return directly
@@ -343,11 +367,15 @@ export class CurrencyService implements OnModuleInit {
    * Converts amount between currencies (PRD §20, §21, §22)
    */
   async convert(amount: number | string, fromCurrency: string, toCurrency: string): Promise<ConversionResponse> {
-    const numAmount = typeof amount === 'string' ? parseFloat(amount.replace(/[^0-9.-]+/g, '')) : amount;
-    const cleanAmount = isNaN(numAmount) ? 0 : numAmount;
+    const rawNum =
+      typeof amount === 'string' ? Number(amount.replace(/[^0-9.-]+/g, '')) : Number(amount);
+    if (!Number.isFinite(rawNum) || rawNum <= 0) {
+      throw new BadRequestException('Amount must be a finite positive number');
+    }
+    const cleanAmount = rawNum;
 
-    const fromUpper = (fromCurrency || 'USD').toUpperCase().trim();
-    const toUpper = (toCurrency || 'INR').toUpperCase().trim();
+    const fromUpper = this.assertSupportedCurrency(fromCurrency || 'USD');
+    const toUpper = this.assertSupportedCurrency(toCurrency || 'INR');
 
     // Same-currency optimization (PRD §21)
     if (fromUpper === toUpper) {
@@ -463,7 +491,7 @@ export class CurrencyService implements OnModuleInit {
    * Updates user currency preference on their profile based on role (PRD §24)
    */
   async updateUserCurrencyPreference(userId: string, currency: string): Promise<{ currency: string; updated: boolean }> {
-    const norm = (currency || 'INR').toUpperCase().trim();
+    const norm = this.assertSupportedCurrency(currency || 'INR');
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

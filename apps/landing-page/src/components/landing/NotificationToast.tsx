@@ -15,22 +15,30 @@ export default function NotificationToast() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleHide = () => {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        setVisible(false);
+      }, 5000);
+    };
+
     const interval = setInterval(() => {
       setVisible(true);
       setIndex((prev) => (prev + 1) % NOTIFICATIONS.length);
-      setTimeout(() => {
-        setVisible(false);
-      }, 5000);
+      scheduleHide();
     }, 12000);
 
     const initialTimer = setTimeout(() => {
       setVisible(true);
-      setTimeout(() => setVisible(false), 5000);
+      scheduleHide();
     }, 3000);
 
     return () => {
       clearInterval(interval);
       clearTimeout(initialTimer);
+      if (hideTimer) clearTimeout(hideTimer);
     };
   }, []);
 

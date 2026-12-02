@@ -8,7 +8,7 @@ import { NetworkService } from '@/services/network.service';
 import { useCurrency } from '@/context/CurrencyContext';
 
 export default function MyNetworkSection() {
-  const { format: formatCurrency } = useCurrency();
+  const { format: formatCurrency, convert } = useCurrency();
   const [activeTab, setActiveTab] = useState<'ALL' | 'PREFERRED' | 'REPEAT_SPONSOR'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [brands, setBrands] = useState<BrandPartnerItem[]>([]);
@@ -56,8 +56,9 @@ export default function MyNetworkSection() {
       activeTab === 'ALL' ? brands : brands.filter((b) => b.relationshipTag === activeTab);
     const count = currentList.length;
     const totalEarnings = currentList.reduce((acc, b) => {
-      const parsed = parseFloat(String(b.totalPaid).replace(/[^0-9.-]+/g, '')) || 0;
-      return acc + parsed;
+      const paid = b.paidByCurrency?.reduce((sum, payout) => sum + convert(payout.amount, payout.currency), 0)
+        ?? convert(b.rawTotalPaid || 0, b.paidCurrency || 'INR');
+      return acc + paid;
     }, 0);
     const totalDeals = currentList.reduce((acc, b) => acc + (b.totalDeals || 0), 0);
     const avgEarningsPerBrand = count > 0 ? totalEarnings / count : 0;
@@ -138,7 +139,7 @@ export default function MyNetworkSection() {
         change: `${repeatCount} of ${brands.length} repeat sponsors`,
       },
     ];
-  }, [activeTab, brands, formatCurrency]);
+  }, [activeTab, brands, formatCurrency, convert]);
 
   return (
     <div className="space-y-6">

@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
+import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
 import SingleBasicInfoCard from './subcomponents/SingleBasicInfoCard';
@@ -29,7 +31,7 @@ export default function BasicInfoTab({
     if (initialData) return initialData;
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('zerify_influencer_profile_cache');
+        const stored = readProfileCache('influencer');
         if (stored) return JSON.parse(stored);
       } catch (e) {}
     }
@@ -92,7 +94,7 @@ export default function BasicInfoTab({
           if (data.avatarUrl) setAvatarUrl(data.avatarUrl);
 
           try {
-            localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(data));
+            writeProfileCache('influencer', JSON.stringify(data));
             if (data.currency) {
               localStorage.setItem('zerify_preferred_currency', data.currency);
             }
@@ -212,7 +214,7 @@ export default function BasicInfoTab({
         avatarUrl: updatedData.avatarUrl || avatarUrl,
       };
       localStorage.setItem('zerify_user', JSON.stringify(updatedUser));
-      localStorage.setItem('zerify_influencer_profile_cache', JSON.stringify(updatedData));
+      writeProfileCache('influencer', JSON.stringify(updatedData));
       localStorage.setItem('zerify_preferred_currency', updatedData.currency || currency);
       window.dispatchEvent(new Event('zerify_influencer_profile_update'));
       window.dispatchEvent(new Event('zerify_auth_change'));

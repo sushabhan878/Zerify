@@ -36,8 +36,8 @@ export default function FaqSection() {
     },
     {
       category: 'creators',
-      question: 'Do creators keep 100% of their quoted rates?',
-      answer: 'Yes. Creators set their own rates for posts, stories, and videos. Zerify operates with zero hidden cuts on creator payouts so you get paid exactly what you quote.',
+      question: 'How transparent is Zerify creator pricing?',
+      answer: 'Creators set their own rates for posts, stories, and videos. Zerify operates with transparent platform pricing and zero agency middlemen or hidden markups.',
     },
   ];
 

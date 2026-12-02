@@ -2,6 +2,7 @@ import {
   IsString,
   IsOptional,
   IsArray,
+  ArrayNotEmpty,
   ValidateNested,
   IsInt,
   Min,
@@ -52,6 +53,7 @@ export class SubmitReviewDto {
 
   @ApiProperty({ description: 'Array of question ratings', type: [ReviewRatingDto] })
   @IsArray()
+  @ArrayNotEmpty()
   @ValidateNested({ each: true })
   @Type(() => ReviewRatingDto)
   ratings: ReviewRatingDto[];

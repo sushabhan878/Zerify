@@ -1,10 +1,11 @@
-import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf } from 'class-validator';
 
 /** Maximum characters allowed in a single text message (PRD §68). */
 export const MAX_MESSAGE_LENGTH = 10000;
 
 export class SendMessageDto {
   @IsString()
+  @ValidateIf((o) => !o.attachmentId)
   @MinLength(1, { message: 'MESSAGE_EMPTY' })
   @MaxLength(MAX_MESSAGE_LENGTH, { message: 'MESSAGE_TOO_LONG' })
   content: string;

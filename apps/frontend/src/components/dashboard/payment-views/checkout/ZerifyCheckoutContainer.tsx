@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import { X, QrCode, Smartphone, CreditCard, Lock, Loader2, Building2 } from 'lucide-react';
 import { useCurrency } from '@/context/CurrencyContext';
@@ -51,16 +52,6 @@ export default function ZerifyCheckoutContainer({
     const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:zerify_token|token)=([^;]*)/);
     if (cookieMatch) return decodeURIComponent(cookieMatch[1]);
 
-    // In local development / sandbox test mode, provide verified brand JWT fallback so checkout never 401s
-    if (process.env.NODE_ENV !== 'production') {
-      const devToken =
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyMTQzOTZhOC1kNGQzLTQyNTktYjE1Zi1lMjAyYjU5YzM3NTQiLCJlbWFpbCI6Inplbml0aEBicmFuZC56ZXJpZnkuY29tIiwicm9sZSI6IkJSQU5EIiwiaWF0IjoxNzkyNTI0ODM3LCJleHAiOjE3OTUxMTY4Mzd9.AdGpkCIsf7CVq3CvjjWeny-WxXtPS6Q18JIR6p9KqK0';
-      try {
-        localStorage.setItem('zerify_token', devToken);
-        document.cookie = `zerify_token=${devToken}; path=/; max-age=604800; SameSite=Lax`;
-      } catch { }
-      return devToken;
-    }
     return '';
   }, []);
 
@@ -95,62 +86,35 @@ export default function ZerifyCheckoutContainer({
   const [selectedUpiApp, setSelectedUpiApp] = useState('gpay');
   const [selectedBank, setSelectedBank] = useState('HDFC');
 
-  // Load saved UPI IDs from local cache and backend on mount
+  // Saved payment identifiers are read from the backend into component memory.
   React.useEffect(() => {
-    try {
-      const cached = localStorage.getItem('zerify_saved_upi_ids');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setSavedUpiIds(parsed);
-          setUpiId(parsed[0]);
-          setIsEnteringNewUpi(false);
-        } else {
-          setIsEnteringNewUpi(true);
-        }
-      } else {
-        setIsEnteringNewUpi(true);
-      }
-    } catch {
-      setIsEnteringNewUpi(true);
-    }
-
+    setIsEnteringNewUpi(true);
     const token = getAuthToken();
     if (token) {
-      fetch(`${apiUrl}/wallet`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      fetch(`${apiUrl}/wallet`, { headers: { Authorization: `Bearer ${token}` } })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.savedUpiIds) && data.savedUpiIds.length > 0) {
             setSavedUpiIds(data.savedUpiIds);
-            localStorage.setItem('zerify_saved_upi_ids', JSON.stringify(data.savedUpiIds));
             setUpiId((prev) => prev || data.savedUpiIds[0]);
             setIsEnteringNewUpi(false);
           }
         })
-        .catch(() => { });
+        .catch(() => {});
     }
-  }, [apiUrl]);
+  }, [apiUrl, getAuthToken]);
 
   const handleDeleteSavedUpi = async (idToDelete: string) => {
     const nextList = savedUpiIds.filter((id) => id !== idToDelete);
+    const token = getAuthToken();
+    if (!token) return;
+    const response = await fetch(`${apiUrl}/wallet/saved-upi/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ upiId: idToDelete }),
+    }).catch(() => null);
+    if (!response?.ok) return;
     setSavedUpiIds(nextList);
-    try {
-      localStorage.setItem('zerify_saved_upi_ids', JSON.stringify(nextList));
-      const token = getAuthToken();
-      if (token) {
-        await fetch(`${apiUrl}/wallet/saved-upi/delete`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ upiId: idToDelete }),
-        });
-      }
-    } catch { }
-
     if (upiId === idToDelete) {
       if (nextList.length > 0) {
         setUpiId(nextList[0]);
@@ -241,7 +205,7 @@ export default function ZerifyCheckoutContainer({
         console.warn('QR polling error:', err);
       }
     }, 2500);
-  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess]);
+  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess, getAuthToken]);
 
   const qrGeneratedForAmountRef = React.useRef<number | null>(null);
   const isGeneratingQrRef = React.useRef(false);
@@ -271,19 +235,23 @@ export default function ZerifyCheckoutContainer({
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 12000);
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          amount: totalAmountToPay,
-          currency: 'INR',
-          idempotencyKey: `dep-qr-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-          returnUrl: `${window.location.origin}/dashboard/payments?status=success`,
-          channel: 'qrcode',
-        }),
-      });
-      clearTimeout(timeoutId);
+      let res: Response;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          signal: controller.signal,
+          body: JSON.stringify({
+            amount: totalAmountToPay,
+            currency: 'INR',
+            idempotencyKey: `dep-qr-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            returnUrl: `${window.location.origin}/dashboard/payments?status=success`,
+            channel: 'qrcode',
+          }),
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (res.ok) {
         const data = await res.json();
@@ -318,8 +286,12 @@ export default function ZerifyCheckoutContainer({
     }
   }, [activeTab, showQrCode, totalAmountToPay, fetchDynamicQr]);
 
-  // Instant simulator for test scans and UPI in sandbox mode
+  // Instant simulator for test scans and UPI in explicit simulation mode only
   const handleSimulatePayment = async (overrideId?: string) => {
+    if (process.env.NEXT_PUBLIC_ALLOW_PAYMENT_SIMULATION !== 'true') {
+      toastError('Payment simulation is disabled in this environment.');
+      return;
+    }
     const targetId = overrideId || activePaymentId || activeQrPaymentId;
     if (!targetId) return;
     try {
@@ -407,6 +379,10 @@ export default function ZerifyCheckoutContainer({
     }
 
     if (activeTab === 'NETBANKING') {
+      if (mode === 'WITHDRAW') {
+        toastError('Please select UPI or Card, or enter full Bank Transfer account details via Withdrawal Settings.');
+        return;
+      }
       if (!selectedBank || !selectedBank.trim()) {
         toastError('Please select a bank for Net Banking');
         return;
@@ -451,13 +427,7 @@ export default function ZerifyCheckoutContainer({
             cardCvv: cvv.trim() || '123',
           };
         } else if (activeTab === 'NETBANKING') {
-          withdrawPayload.bankCode = selectedBank || '3021';
-          withdrawPayload.bankAccount = {
-            accountNumber: `99990000${selectedBank || '3021'}`,
-            ifscCode: `${selectedBank || 'HDFC'}0000123`,
-            accountHolderName: cardHolderName.trim() || 'Zerify Customer',
-            bankName: selectedBank || 'Bank',
-          };
+          throw new Error('Bank account number and IFSC code are required for bank withdrawal.');
         }
 
         const res = await fetch(`${apiUrl}/wallet/withdraw`, {
@@ -568,15 +538,13 @@ export default function ZerifyCheckoutContainer({
         setQrCodeData(orderData.qrCode);
       }
 
-      // Update local saved UPI IDs cache if user selected to save
+      // Update in-memory saved UPI IDs if user selected to save
       if (activeTab === 'UPI' && !showQrCode && saveUpiChoice && upiId.trim()) {
         const clean = upiId.trim();
         if (!savedUpiIds.includes(clean)) {
           const updated = [...savedUpiIds, clean];
           setSavedUpiIds(updated);
-          try {
-            localStorage.setItem('zerify_saved_upi_ids', JSON.stringify(updated));
-          } catch { }
+
         }
       }
 
@@ -642,8 +610,12 @@ export default function ZerifyCheckoutContainer({
         pollingIntervalRef.current = setInterval(async () => {
           pollCount += 1;
           try {
-            // For test sandbox credentials like success@upi, auto-simulate after 3 seconds (2 polls)
-            if (upiId.toLowerCase().includes('success') && pollCount >= 2) {
+            // Auto-simulate only when NEXT_PUBLIC_ALLOW_PAYMENT_SIMULATION is explicitly enabled
+            if (
+              process.env.NEXT_PUBLIC_ALLOW_PAYMENT_SIMULATION === 'true' &&
+              upiId.toLowerCase().includes('success') &&
+              pollCount >= 2
+            ) {
               const simEndpoint = isWalletTopup
                 ? `${apiUrl}/wallet/add-money/${paymentId}/simulate`
                 : `${apiUrl}/payments/${paymentId}/simulate`;

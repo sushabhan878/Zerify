@@ -4,12 +4,13 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  ConflictException,
 } from '@nestjs/common';
 import { CampaignRepository } from './campaign.repository';
 import { CreateOfferDto } from './dto/create-offer.dto';
 import { InviteCreatorDto } from './dto/invite-creator.dto';
 import { CounterOfferDto } from './dto/counter-offer.dto';
-import { OfferStatus, ApplicationStatus, CampaignStatus } from '@prisma/client';
+import { OfferStatus, ApplicationStatus, CampaignStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { ConversationService } from '../messaging/conversation.service';
 import { MessageService } from '../messaging/message.service';
@@ -24,6 +25,22 @@ export class OfferService {
     private readonly conversationService: ConversationService,
     private readonly messageService: MessageService,
   ) { }
+
+  private updatePendingOffer(offer: any, data: Prisma.CampaignOfferUpdateInput, applicationData?: Prisma.CampaignApplicationUpdateInput) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${offer.campaignId} FOR UPDATE`;
+      const current = await tx.campaignOffer.findUniqueOrThrow({ where: { id: offer.id }, include: { application: true } });
+      if (current.status !== OfferStatus.PENDING || current.updatedAt.getTime() !== offer.updatedAt.getTime()) {
+        throw new ConflictException('This offer has changed. Refresh before responding.');
+      }
+      if (!['APPLIED', 'UNDER_REVIEW', 'SHORTLISTED', 'OFFER_SENT'].includes(current.application.status)) {
+        throw new BadRequestException('This application is no longer accepting offer changes');
+      }
+      const updated = await tx.campaignOffer.update({ where: { id: offer.id }, data });
+      if (applicationData) await tx.campaignApplication.update({ where: { id: offer.applicationId }, data: applicationData });
+      return updated;
+    }, { maxWait: 15000, timeout: 30000 });
+  }
 
   async sendOffer(userId: string, applicationId: string, dto: CreateOfferDto) {
     const application = await this.repository.findApplicationById(applicationId);
@@ -70,9 +87,7 @@ export class OfferService {
     });
 
     const offer = existingPendingOffer
-      ? await this.prisma.campaignOffer.update({
-          where: { id: existingPendingOffer.id },
-          data: {
+      ? await this.updatePendingOffer(existingPendingOffer, {
             compensationAmount: dto.compensationAmount,
             compensationCurrency: dto.compensationCurrency || 'USD',
             compensationPaymentModel: dto.compensationPaymentModel,
@@ -84,8 +99,7 @@ export class OfferService {
             sentBy: userId,
             sentAt: new Date(),
             status: OfferStatus.PENDING,
-          },
-        })
+          }, { status: ApplicationStatus.OFFER_SENT })
       : await this.repository.createOffer({
           campaignId: application.campaignId,
           application: { connect: { id: applicationId } },
@@ -103,7 +117,7 @@ export class OfferService {
         });
 
     // Update application status to OFFER_SENT
-    await this.repository.updateApplicationStatus(applicationId, ApplicationStatus.OFFER_SENT);
+    if (!existingPendingOffer) await this.repository.updateApplicationStatus(applicationId, ApplicationStatus.OFFER_SENT);
 
     return offer;
   }
@@ -176,6 +190,7 @@ export class OfferService {
 
     const participant = await this.repository.acceptOfferAndCreateParticipant({
       offerId,
+      expectedOfferUpdatedAt: offer.updatedAt,
       campaignId: offer.campaignId,
       influencerProfileId: offer.influencerProfileId,
       socialAccountId: offer.application.socialAccountId,
@@ -244,6 +259,10 @@ export class OfferService {
       throw new NotFoundException('Offer not found');
     }
 
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
+    }
+
     const snapshot = (offer.termsSnapshot as Record<string, any>) || {};
     const isBrandRejectingCounter =
       Boolean(snapshot.isCounterOffer) &&
@@ -269,15 +288,9 @@ export class OfferService {
         counterRejectedAt: new Date().toISOString(),
       };
 
-      await this.prisma.campaignOffer.update({
-        where: { id: offerId },
-        data: {
-          status: OfferStatus.DECLINED,
-          termsSnapshot: updatedSnapshot,
-        },
-      });
-
-      await this.repository.updateApplicationStatus(offer.applicationId, ApplicationStatus.REJECTED);
+      await this.updatePendingOffer(offer, {
+        status: OfferStatus.DECLINED, termsSnapshot: updatedSnapshot, respondedAt: new Date(),
+      }, { status: ApplicationStatus.REJECTED, rejectedAt: new Date() });
 
       try {
         const brandUserId = offer.application.campaign.brandProfile?.userId;
@@ -303,8 +316,7 @@ export class OfferService {
       return { success: true, message: 'Counter offer rejected' };
     }
 
-    await this.repository.updateOfferStatus(offerId, OfferStatus.DECLINED);
-    await this.repository.updateApplicationStatus(offer.applicationId, ApplicationStatus.OFFER_DECLINED);
+    await this.updatePendingOffer(offer, { status: OfferStatus.DECLINED, respondedAt: new Date() }, { status: ApplicationStatus.OFFER_DECLINED });
 
     return { success: true, message: 'Offer declined' };
   }
@@ -327,10 +339,15 @@ export class OfferService {
       throw new BadRequestException(`Cannot counter offer in ${offer.status} status`);
     }
 
+    if (offer.responseDeadline && new Date() > new Date(offer.responseDeadline)) {
+      await this.repository.updateOfferStatus(offerId, OfferStatus.OFFER_EXPIRED);
+      throw new BadRequestException('This offer has expired');
+    }
+
     const existingSnapshot = (offer.termsSnapshot as Record<string, any>) || {};
 
     if (isBrand) {
-      // Brand counters an existing counter offer
+      // Brand counters an existing offer and updates binding offer compensation
       const updatedTermsSnapshot = {
         ...existingSnapshot,
         isCounterOffer: true,
@@ -342,16 +359,14 @@ export class OfferService {
         counterAt: new Date().toISOString(),
       };
 
-      await this.prisma.campaignOffer.update({
-        where: { id: offerId },
-        data: {
+      await this.updatePendingOffer(
+        offer,
+        {
+          compensationAmount: dto.proposedAmount,
+          compensationCurrency: dto.proposedCurrency || offer.compensationCurrency || 'USD',
           termsSnapshot: updatedTermsSnapshot,
         },
-      });
-
-      await this.prisma.campaignApplication.update({
-        where: { id: offer.applicationId },
-        data: {
+        {
           status: ApplicationStatus.OFFER_SENT,
           proposedAmount: dto.proposedAmount,
           proposedCurrency: dto.proposedCurrency || offer.compensationCurrency || 'USD',
@@ -361,7 +376,7 @@ export class OfferService {
           reviewNotes: 'BRAND_COUNTER_OFFER',
           submittedAt: new Date(),
         },
-      });
+      );
 
       try {
         const brandUserId = offer.application.campaign.brandProfile?.userId;
@@ -410,17 +425,7 @@ export class OfferService {
     };
 
     // Update CampaignOffer with counter terms
-    await this.prisma.campaignOffer.update({
-      where: { id: offerId },
-      data: {
-        termsSnapshot: updatedTermsSnapshot,
-      },
-    });
-
-    // Update CampaignApplication so it shows up in Campaign Applications & Applications counts
-    await this.prisma.campaignApplication.update({
-      where: { id: offer.applicationId },
-      data: {
+    await this.updatePendingOffer(offer, { termsSnapshot: updatedTermsSnapshot }, {
         status: ApplicationStatus.UNDER_REVIEW,
         proposedAmount: dto.proposedAmount,
         proposedCurrency: dto.proposedCurrency || offer.compensationCurrency || 'USD',
@@ -429,7 +434,6 @@ export class OfferService {
           `Creator submitted counter proposal of ${dto.proposedCurrency || '$'}${dto.proposedAmount}`,
         reviewNotes: 'COUNTER_OFFER',
         submittedAt: new Date(),
-      },
     });
 
     // Notify brand via real-time system message in conversation thread
@@ -476,6 +480,10 @@ export class OfferService {
       throw new NotFoundException('Offer not found');
     }
 
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
+    }
+
     if (offer.application.influencerProfile.userId !== userId) {
       throw new ForbiddenException('You can only cancel your own counter offers');
     }
@@ -494,21 +502,11 @@ export class OfferService {
       counterCancelledAt: new Date().toISOString(),
     };
 
-    await this.prisma.campaignOffer.update({
-      where: { id: offerId },
-      data: {
-        termsSnapshot: updatedTermsSnapshot,
-      },
-    });
-
-    await this.prisma.campaignApplication.update({
-      where: { id: offer.applicationId },
-      data: {
+    await this.updatePendingOffer(offer, { termsSnapshot: updatedTermsSnapshot }, {
         status: ApplicationStatus.OFFER_SENT,
         proposedAmount: offer.compensationAmount,
         proposedCurrency: offer.compensationCurrency,
         reviewNotes: 'OFFER_SENT',
-      },
     });
 
     return this.repository.findOfferById(offerId);
@@ -520,6 +518,10 @@ export class OfferService {
       throw new NotFoundException('Offer not found');
     }
 
+    if (offer.application.campaign.status === CampaignStatus.DELETED) {
+      throw new BadRequestException('Campaign has been deleted');
+    }
+
     if (offer.application.campaign.brandProfile.userId !== userId) {
       throw new ForbiddenException('Only the campaign owner can cancel sent offers');
     }
@@ -528,14 +530,17 @@ export class OfferService {
       throw new BadRequestException(`Cannot cancel offer in ${offer.status} status`);
     }
 
-    await this.repository.updateOfferStatus(offerId, OfferStatus.CANCELLED);
+    await this.updatePendingOffer(offer, { status: OfferStatus.CANCELLED, respondedAt: new Date() }, { status: ApplicationStatus.SHORTLISTED });
     return { success: true, message: 'Offer cancelled' };
   }
 
-  async getOfferDetails(offerId: string) {
+  async getOfferDetails(offerId: string, userId: string) {
     const offer = await this.repository.findOfferById(offerId);
     if (!offer) {
       throw new NotFoundException('Offer not found');
+    }
+    if (offer.application.campaign.brandProfile.userId !== userId && offer.application.influencerProfile.userId !== userId) {
+      throw new ForbiddenException('You cannot view this offer');
     }
     return offer;
   }
@@ -550,7 +555,10 @@ export class OfferService {
     return this.repository.listOffersForInfluencer(influencerProfile.id);
   }
 
-  async listOffersForCampaign(campaignId: string) {
+  async listOffersForCampaign(campaignId: string, userId: string) {
+    const campaign = await this.prisma.campaign.findUnique({ where: { id: campaignId }, include: { brandProfile: true } });
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.brandProfile.userId !== userId) throw new ForbiddenException('Only the campaign owner can view offers');
     return this.repository.listOffersForCampaign(campaignId);
   }
 
@@ -572,6 +580,15 @@ export class OfferService {
       campaign.status !== CampaignStatus.FILLING
     ) {
       throw new BadRequestException('Invitations can only be sent for active campaigns');
+    }
+
+    if (campaign.maxParticipants) {
+      const joinedCount = await this.prisma.campaignParticipant.count({
+        where: { campaignId, status: { not: 'PARTICIPANT_CANCELLED' } },
+      });
+      if (joinedCount >= campaign.maxParticipants) {
+        throw new BadRequestException('Campaign has already reached its maximum number of participants');
+      }
     }
 
     // Resolve influencer profile by id or userId
@@ -612,24 +629,21 @@ export class OfferService {
       throw new BadRequestException('Already invited for this campaign');
     }
 
-    // Resolve or create social account
-    let socialAccount =
-      influencer.user?.socialAccounts?.[0] ||
-      (await this.prisma.socialAccount.findFirst({
-        where: { userId: influencer.userId },
-      }));
+    // Resolve existing connected social account (never synthesize fake placeholder tokens)
+    const connectedAccounts =
+      influencer.user?.socialAccounts?.length
+        ? influencer.user.socialAccounts
+        : await this.prisma.socialAccount.findMany({
+            where: { userId: influencer.userId },
+          });
+
+    const socialAccount =
+      connectedAccounts.find((a) => a.status === 'CONNECTED') || connectedAccounts[0];
 
     if (!socialAccount) {
-      socialAccount = await this.prisma.socialAccount.create({
-        data: {
-          userId: influencer.userId,
-          platform: 'INSTAGRAM',
-          platformUserId: `user_${influencer.userId}`,
-          username: influencer.handle?.replace('@', '') || influencer.user?.name || 'creator',
-          handle: influencer.handle || `@${influencer.user?.name || 'creator'}`,
-          accessToken: 'placeholder_token',
-        },
-      });
+      throw new BadRequestException(
+        'Creator must connect at least one social media account before receiving a direct invitation',
+      );
     }
 
     // Find or create CampaignApplication

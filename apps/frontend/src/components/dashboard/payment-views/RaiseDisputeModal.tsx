@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import { X, AlertTriangle, ShieldAlert, Plus, Trash2, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';

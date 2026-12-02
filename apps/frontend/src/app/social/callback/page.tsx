@@ -26,7 +26,7 @@ function SocialCallbackContent() {
 
     if (typeof window !== 'undefined' && window.opener) {
       try {
-        window.opener.postMessage(payload, '*');
+        window.opener.postMessage(payload, window.location.origin);
       } catch (err) {
         console.error('Could not postMessage to opener:', err);
       }
@@ -67,7 +67,7 @@ function SocialCallbackContent() {
       return;
     }
 
-    broadcastAndClose(status || 'unknown', message, count);
+    return broadcastAndClose(status || 'unknown', message, count);
   }, [status, message, count]);
 
   const handlePagesSelected = (connectedCount: number) => {

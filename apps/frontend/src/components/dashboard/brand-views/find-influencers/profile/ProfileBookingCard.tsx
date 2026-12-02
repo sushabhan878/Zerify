@@ -14,7 +14,7 @@ export default function ProfileBookingCard({
   creator,
   onInvite,
 }: ProfileBookingCardProps) {
-  const { format, convert, formatBudget, currency } = useCurrency();
+  const { format, convert, formatBudget } = useCurrency();
 
   const startingRateDisplay = React.useMemo(() => {
     // 1. If rawPrice is available (fetched directly from DB influencerProfile.minPricePerReel)
@@ -37,7 +37,7 @@ export default function ProfileBookingCard({
     }
 
     return format(convert(200, 'USD'));
-  }, [creator.rawPrice, creator.rateNumber, creator.sourceCurrency, creator.startingRate, convert, format, formatBudget, currency]);
+  }, [creator.rawPrice, creator.rateNumber, creator.sourceCurrency, creator.startingRate, convert, format, formatBudget]);
 
   return (
     <div className="sticky top-20 rounded-2xl sm:rounded-3xl bg-[#090C15]/95 light:bg-white border border-white/10 light:border-slate-200/80 p-5 sm:p-6 space-y-4 shadow-2xl light:shadow-sm backdrop-blur-xl">

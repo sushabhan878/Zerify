@@ -27,6 +27,7 @@ export type TransactionCategory =
 
 export interface BrandEscrowTransaction {
   id: string;
+  rawId?: string;
   creator: string;
   campaign: string;
   amount: string;
@@ -420,7 +421,7 @@ export default function BrandEscrowTransactionList({
                     {tx.status === 'IN_ESCROW' && (
                       <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => onRaiseDispute(tx.id, tx.campaignTitle || tx.campaign)}
+                          onClick={() => onRaiseDispute(tx.rawId || tx.id, tx.campaignTitle || tx.campaign)}
                           className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 light:bg-rose-50 light:hover:bg-rose-100 light:text-rose-700 light:border-rose-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                           title="Open formal dispute"
                         >

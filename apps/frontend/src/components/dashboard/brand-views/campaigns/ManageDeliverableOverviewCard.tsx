@@ -67,7 +67,7 @@ export default function ManageDeliverableOverviewCard({
   onOpenProfile,
   onFinalize,
 }: ManageDeliverableOverviewCardProps) {
-  const profile = participant.influencerProfile || {};
+  const profile = useMemo(() => participant.influencerProfile || {}, [participant.influencerProfile]);
 
   // Extract operating platforms with fallback to campaign / deliverables
   const operatingPlatforms = useMemo(() => {

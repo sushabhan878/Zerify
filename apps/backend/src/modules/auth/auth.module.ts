@@ -8,6 +8,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { PrismaModule } from '../../database/prisma.module';
 import { SocialModule } from '../social/social.module';
 import { MailModule } from '../mail/mail.module';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { jwtOptions } from './jwt.config';
 
 @Module({
   imports: [
@@ -15,9 +17,10 @@ import { MailModule } from '../mail/mail.module';
     SocialModule,
     MailModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'zerify-secret-key-super-secure-jwt',
-      signOptions: { expiresIn: '7d' },
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: jwtOptions,
     }),
   ],
   controllers: [AuthController],

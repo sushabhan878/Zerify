@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import { UserRole } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -23,9 +23,9 @@ export class GoogleAuthDto {
   @IsString()
   redirectUri?: string;
 
-  @ApiPropertyOptional({ enum: UserRole, description: 'Role to assign if a new user is created' })
+  @ApiPropertyOptional({ enum: [UserRole.BRAND, UserRole.INFLUENCER], description: 'Role to assign if a new user is created' })
   @IsOptional()
-  @IsEnum(UserRole)
+  @IsIn([UserRole.BRAND, UserRole.INFLUENCER])
   role?: UserRole;
 
   @ApiPropertyOptional({ description: 'Desired action: login or register' })

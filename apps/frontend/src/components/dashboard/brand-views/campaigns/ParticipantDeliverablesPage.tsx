@@ -56,9 +56,8 @@ export default function ParticipantDeliverablesPage({
   const displayName = profile.user?.name || cleanHandle;
   const avatarUrl = profile.avatarUrl || profile.user?.avatarUrl;
 
-  const rawDeliverables = participant.deliverables || [];
   const deliverables = React.useMemo(() => {
-    return [...rawDeliverables].sort((a: any, b: any) => {
+    return [...(participant?.deliverables || [])].sort((a: any, b: any) => {
       const titleA = a.title || '';
       const titleB = b.title || '';
       const cmp = titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
@@ -70,7 +69,7 @@ export default function ParticipantDeliverablesPage({
       const dueB = b.dueDate ? new Date(b.dueDate).getTime() : 0;
       return dueA - dueB;
     });
-  }, [rawDeliverables]);
+  }, [participant?.deliverables]);
   const completedCount = deliverables.filter(isComplete).length;
   const isAllDone = deliverables.length > 0 && deliverables.every(isComplete);
   const isCompleted = participant.status === 'PARTICIPANT_COMPLETED';

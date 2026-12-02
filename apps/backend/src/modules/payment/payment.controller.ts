@@ -9,9 +9,11 @@ import {
   Req,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PaymentService } from './payment.service';
+import { PaymentRepository } from './payment.repository';
 import { PayoutService } from './payout.service';
 import { CampaignFinanceService } from './campaign-finance.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -38,6 +40,7 @@ export class PaymentController {
   constructor(
     private readonly paymentService: PaymentService,
     private readonly campaignFinanceService: CampaignFinanceService,
+    private readonly repository: PaymentRepository,
   ) {}
 
   /** Brand initiates funding for a campaign (TRD §10, §33). */
@@ -73,9 +76,14 @@ export class PaymentController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Create a standalone payment order' })
   async createOrder(@Req() req: any, @Body() dto: CreateOrderDto) {
+    const brandProfile = dto.campaignId
+      ? await this.repository.findBrandProfileByUser(req.user.id)
+      : null;
+
     const payment = await this.paymentService.createOrder({
       userId: req.user.id,
       actorUserId: req.user.id,
+      brandProfileId: dto.campaignId ? brandProfile?.id ?? null : undefined,
       campaignId: dto.campaignId,
       amount: dto.amount,
       currency: dto.currency,
@@ -174,11 +182,15 @@ export class PaymentController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Set the campaign budget (commitment only, no money moves)' })
   async setBudget(@Req() req: any, @Param('campaignId') campaignId: string, @Body() dto: any) {
+    const grossBudget = Number(dto?.grossBudget);
+    if (!Number.isFinite(grossBudget) || grossBudget <= 0) {
+      throw new BadRequestException('grossBudget must be a finite positive number');
+    }
     return this.campaignFinanceService.setBudget({
       campaignId,
       brandProfileId: req.campaign.brandProfileId,
-      grossBudget: dto.grossBudget,
-      currency: dto.currency,
+      grossBudget,
+      currency: dto?.currency,
     });
   }
 
@@ -188,7 +200,11 @@ export class PaymentController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Preview the fee split for a funding amount' })
   async quote(@Param('campaignId') campaignId: string, @Body() dto: any) {
-    return this.campaignFinanceService.quote({ campaignId, amount: dto.amount, currency: dto.currency });
+    const amount = Number(dto?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('amount must be a finite positive number');
+    }
+    return this.campaignFinanceService.quote({ campaignId, amount, currency: dto?.currency });
   }
 
   @Post('campaigns/:campaignId/finance/settle')
@@ -207,10 +223,17 @@ export class PaymentController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Attribute settled payable to a confirmed influencer' })
   async attributePayable(@Param('campaignId') campaignId: string, @Body() dto: any) {
+    if (!dto?.influencerProfileId || typeof dto.influencerProfileId !== 'string') {
+      throw new BadRequestException('influencerProfileId is required');
+    }
+    const amount = Number(dto?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('amount must be a finite positive number');
+    }
     return this.campaignFinanceService.attributePayable({
       campaignId,
       influencerProfileId: dto.influencerProfileId,
-      amount: dto.amount,
+      amount,
     });
   }
 

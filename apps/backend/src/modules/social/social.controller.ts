@@ -6,6 +6,10 @@ import {
   Query,
   Param,
   Body,
+  Headers,
+  Optional,
+  RawBodyRequest,
+  UnauthorizedException,
   UseGuards,
   Req,
   Res,
@@ -13,10 +17,11 @@ import {
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
-import { Response } from 'express';
+import { Response, Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { SocialService } from './social.service';
 import { ConnectCallbackQueryDto } from './dto/connect-callback-query.dto';
 import { SocialAccountResponseDto } from './dto/social-account-response.dto';
@@ -34,18 +39,21 @@ interface RequestWithUser {
 @Controller('social')
 
 export class SocialController {
-  constructor(private readonly socialService: SocialService) { }
+  constructor(
+    private readonly socialService: SocialService,
+    @Optional() private readonly configService?: ConfigService,
+  ) {}
 
   @ApiOperation({ summary: 'Generate Meta (Instagram & Facebook) OAuth Login URL' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('meta/login')
   getMetaLoginUrl(
     @Req() req: RequestWithUser,
     @Query('userId') queryUserId?: string,
     @Query('force') force?: string,
   ) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const forceReauth = force === 'true' || force === '1';
     const result = this.socialService.getMetaAuthUrl(userId, forceReauth);
     return {
@@ -71,13 +79,13 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Get available Facebook Pages for the authenticated user' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('facebook/pages')
   async getFacebookPages(
     @Req() req: RequestWithUser,
     @Query('userId') queryUserId?: string,
   ) {
-    const userId = req.user?.id || queryUserId;
+    const userId = req.user.id;
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
@@ -90,13 +98,13 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Select and connect specific Facebook Pages' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('facebook/pages/select')
   async selectFacebookPages(
     @Req() req: RequestWithUser,
     @Body() body: SelectFacebookPagesDto,
   ) {
-    const userId = req.user?.id || body.userId;
+    const userId = req.user.id;
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
@@ -109,14 +117,14 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Generate Direct Instagram OAuth Login URL' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('instagram/login')
   getInstagramLoginUrl(
     @Req() req: RequestWithUser,
     @Query('userId') queryUserId?: string,
     @Query('force') force?: string,
   ) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const forceReauth = force !== 'false';
     const result = this.socialService.getInstagramAuthUrl(userId, forceReauth);
     return {
@@ -142,10 +150,10 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Generate YouTube Google OAuth Login URL' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('youtube/login')
   getYoutubeLoginUrl(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getYouTubeAuthUrl(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -170,10 +178,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger manual sync for a YouTube connected channel' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('youtube/sync/:id')
   @HttpCode(HttpStatus.OK)
-  async syncYouTubeChannel(@Param('id') id: string) {
+  async syncYouTubeChannel(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     await this.socialService.syncYouTubeChannelDetails(id);
     return {
       statusCode: HttpStatus.OK,
@@ -183,10 +192,10 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Generate LinkedIn OAuth 2.0 / OIDC Login URL for popup' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('linkedin/login')
   getLinkedInLoginUrl(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getLinkedInAuthUrl(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -196,14 +205,14 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Direct redirect to LinkedIn OAuth 2.0 / OIDC Authorization (TRD Spec)' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('linkedin/connect')
   connectLinkedIn(
     @Req() req: RequestWithUser,
     @Res() res: Response,
     @Query('userId') queryUserId?: string,
   ) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getLinkedInAuthUrl(userId);
     return res.redirect(result.url);
   }
@@ -225,10 +234,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger manual sync for a LinkedIn connected profile' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('linkedin/sync/:id')
   @HttpCode(HttpStatus.OK)
-  async syncLinkedInProfile(@Param('id') id: string) {
+  async syncLinkedInProfile(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     await this.socialService.syncLinkedInAccountDetails(id);
     return {
       statusCode: HttpStatus.OK,
@@ -240,10 +250,10 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Generate X (Twitter) OAuth 2.0 PKCE Authorization URL for popup login flow' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('x/login')
   getXLoginUrl(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getXAuthUrl(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -253,7 +263,7 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Alias for X OAuth 2.0 PKCE login URL' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('twitter/login')
   getTwitterLoginUrl(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
     return this.getXLoginUrl(req, queryUserId);
@@ -261,21 +271,21 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Direct redirect to X (Twitter) OAuth 2.0 Authorization (PRD Spec)' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('x/connect')
   connectX(
     @Req() req: RequestWithUser,
     @Res() res: Response,
     @Query('userId') queryUserId?: string,
   ) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getXAuthUrl(userId);
     return res.redirect(result.url);
   }
 
   @ApiOperation({ summary: 'Alias for direct redirect to X (Twitter) OAuth 2.0' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('twitter/connect')
   connectTwitter(
     @Req() req: RequestWithUser,
@@ -311,10 +321,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger manual sync for an X (Twitter) connected profile' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('x/sync/:id')
   @HttpCode(HttpStatus.OK)
-  async syncXProfile(@Param('id') id: string) {
+  async syncXProfile(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     await this.socialService.syncXAccountDetails(id);
     return {
       statusCode: HttpStatus.OK,
@@ -324,19 +335,19 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Alias for manual sync for X (Twitter) profile' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('twitter/sync/:id')
   @HttpCode(HttpStatus.OK)
-  async syncTwitterProfile(@Param('id') id: string) {
-    return this.syncXProfile(id);
+  async syncTwitterProfile(@Req() req: RequestWithUser, @Param('id') id: string) {
+    return this.syncXProfile(req, id);
   }
 
   @ApiOperation({ summary: 'Generate Meta Threads OAuth 2.0 Authorization URL for popup login flow' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('threads/login')
   getThreadsLoginUrl(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getThreadsAuthUrl(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -346,14 +357,14 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Direct redirect to Meta Threads OAuth 2.0 Authorization (PRD Spec)' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('threads/connect')
   connectThreads(
     @Req() req: RequestWithUser,
     @Res() res: Response,
     @Query('userId') queryUserId?: string,
   ) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+    const userId = req.user.id;
     const result = this.socialService.getThreadsAuthUrl(userId);
     return res.redirect(result.url);
   }
@@ -375,10 +386,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger manual sync for a Threads connected profile' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('threads/sync/:id')
   @HttpCode(HttpStatus.OK)
-  async syncThreadsProfile(@Param('id') id: string) {
+  async syncThreadsProfile(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     await this.socialService.syncThreadsAccountDetails(id);
     return {
       statusCode: HttpStatus.OK,
@@ -390,10 +402,10 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Get list of connected social accounts for the user' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('accounts')
   async getUserSocialAccounts(@Req() req: RequestWithUser): Promise<{ statusCode: number; data: SocialAccountResponseDto[] }> {
-    const userId = req.user?.id || 'default-user-id';
+    const userId = req.user.id;
     const accounts = await this.socialService.getUserAccounts(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -403,14 +415,14 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Disconnect a connected social account' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Delete('accounts/:id')
   @HttpCode(HttpStatus.OK)
   async disconnectAccount(
     @Req() req: RequestWithUser,
     @Param('id') id: string,
   ) {
-    const userId = req.user?.id || 'default-user-id';
+    const userId = req.user.id;
     const result = await this.socialService.disconnectAccount(userId, id);
     return {
       statusCode: HttpStatus.OK,
@@ -427,22 +439,45 @@ export class SocialController {
     @Res() res?: Response,
   ) {
     const challengeResult = this.socialService.verifyMetaWebhook(mode, token, challenge);
-    return res?.status(HttpStatus.OK).send(challengeResult);
+    return res?.status(HttpStatus.OK).type('text/plain').send(challengeResult);
   }
 
   @ApiOperation({ summary: 'Meta Webhook event delivery endpoint' })
   @Post('webhook')
   @HttpCode(HttpStatus.OK)
-  async handleWebhookEvent(@Body() body: any) {
-    return this.socialService.handleMetaWebhookEvent(body);
+  async handleWebhookEvent(
+    @Req() req: RawBodyRequest<Request>,
+    @Body() body: any,
+    @Headers('x-hub-signature-256') signatureHeader?: string,
+  ) {
+    const appSecret =
+      this.configService?.get<string>('META_APP_SECRET') || process.env.META_APP_SECRET || '';
+    const rawBody = req?.rawBody;
+    if (!appSecret || !rawBody || !signatureHeader) {
+      throw new UnauthorizedException('Invalid or missing Meta webhook signature');
+    }
+
+    const expected =
+      'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex');
+    const a = Buffer.from(signatureHeader, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new UnauthorizedException('Invalid Meta webhook signature');
+    }
+
+    const serviceResult = await (
+      (this.socialService as any).handleMetaWebhookEvent?.(body) ??
+      (this.socialService as any).handleWebhookEvent?.(body)
+    );
+    return { ...(serviceResult && typeof serviceResult === 'object' ? serviceResult : {}), status: 'EVENT_RECEIVED' };
   }
 
   @ApiOperation({ summary: 'Get aggregated audience demographics for all connected accounts of the user' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('user/demographics')
-  async getUserAudienceDemographics(@Req() req: RequestWithUser, @Query('userId') queryUserId?: string) {
-    const userId = req.user?.id || queryUserId || 'default-user-id';
+  async getUserAudienceDemographics(@Req() req: RequestWithUser, @Query('userId') _queryUserId?: string) {
+    const userId = req.user.id;
     const data = await this.socialService.getUserAudienceDemographics(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -452,9 +487,10 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Get modular analytics, demographics, media performance, and sync status for an account' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get('accounts/:id/analytics')
-  async getAccountAnalytics(@Param('id') id: string) {
+  async getAccountAnalytics(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     const data = await this.socialService.getAccountAnalytics(id);
     return {
       statusCode: HttpStatus.OK,
@@ -464,11 +500,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger analytics sync for all connected accounts of the user' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('accounts/sync-all')
   @HttpCode(HttpStatus.OK)
   async syncAllUserAccounts(@Req() req: RequestWithUser) {
-    const userId = req.user?.id || 'default-user-id';
+    const userId = req.user.id;
     const result = await this.socialService.syncAllUserAccounts(userId);
     return {
       statusCode: HttpStatus.OK,
@@ -478,10 +514,11 @@ export class SocialController {
 
   @ApiOperation({ summary: 'Trigger analytics sync for a specific connected account' })
   @ApiBearerAuth()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post('accounts/:id/sync')
   @HttpCode(HttpStatus.OK)
-  async syncAccount(@Param('id') id: string) {
+  async syncAccount(@Req() req: RequestWithUser, @Param('id') id: string) {
+    await this.socialService.assertAccountOwnership(req.user.id, id);
     await this.socialService.syncAccountDetails(id);
     const analytics = await this.socialService.getAccountAnalytics(id);
     return {
