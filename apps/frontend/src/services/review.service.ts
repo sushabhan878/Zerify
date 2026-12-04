@@ -56,6 +56,16 @@ export interface AverageRating {
   totalReviews: number;
 }
 
+export interface CreatorProfileReviews extends AverageRating {
+  reviews: {
+    id: string;
+    overallRating: number;
+    comment: string | null;
+    submittedAt: string | null;
+    brandName: string | null;
+  }[];
+}
+
 export class ReviewService {
   static async getReviewQuestions(
     type: 'BRAND_TO_INFLUENCER' | 'INFLUENCER_TO_BRAND',

@@ -52,6 +52,12 @@ export class ReviewController {
     return this.reviewService.getReviewStatus(campaignId, req.user.id);
   }
 
+  @Get('influencer/:influencerId')
+  @ApiOperation({ summary: 'Get submitted brand reviews for a creator profile' })
+  getInfluencerReviews(@Param('influencerId') influencerId: string) {
+    return this.reviewService.getInfluencerReviews(influencerId);
+  }
+
   @Get('influencer/:influencerId/rating')
   @ApiOperation({ summary: 'Get average rating for an influencer' })
   async getInfluencerRating(@Param('influencerId') influencerId: string) {
