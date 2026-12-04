@@ -6,6 +6,7 @@ const ts = require('typescript');
 const Module = require('node:module');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const frontendSrc = path.resolve(__dirname, '../src');
 const landingSrc = path.resolve(__dirname, '../../landing-page/src');
@@ -138,4 +139,30 @@ test('Landing Hero and EarlyAccessSection do not duplicate id="waitlist" (Bug 06
 test('Backend bootstrap main.ts does not configure an unrestricted wildcard CORS (Bug 046)', () => {
   const mainTs = fs.readFileSync(path.join(backendSrc, 'main.ts'), 'utf8');
   assert.equal(/app\.enableCors\(\s*\)/.test(mainTs), false);
+});
+
+test('collaboration payment UI uses recorded payouts and does not infer them from completed work', () => {
+  const { default: Card } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/campaign-execution/WorkspacePaymentEscrowCard.tsx'),
+    { './ExecutionUi': { panel: '' } },
+  );
+  const props = {
+    agreedAmount: 1000,
+    agreedCurrency: 'INR',
+    participantStatus: 'PARTICIPANT_COMPLETED',
+    deliverables: [{ status: 'PUBLISHED', publishedUrl: 'https://www.instagram.com/reel/example/' }],
+  };
+  const empty = renderToStaticMarkup(React.createElement(Card, props));
+  assert.match(empty, /No payouts have been recorded/);
+  assert.doesNotMatch(empty, /Escrow Deposit Secured|Final escrow released|>Paid</);
+
+  const populated = renderToStaticMarkup(React.createElement(Card, {
+    ...props,
+    payouts: [
+      { id: 'pending', status: 'PROCESSING', amount: 400, currency: 'INR' },
+      { id: 'paid', status: 'COMPLETED', amount: 50, currency: 'USD' },
+    ],
+  }));
+  assert.match(populated, /₹400.*Processing/);
+  assert.match(populated, /\$50.*Paid/);
 });

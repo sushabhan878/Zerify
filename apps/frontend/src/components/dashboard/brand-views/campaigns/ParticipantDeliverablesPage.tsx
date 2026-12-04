@@ -13,7 +13,6 @@ import BrandDepositFundsModal from '@/components/dashboard/payment-views/BrandDe
 import WorkspacePaymentEscrowCard from '@/components/dashboard/campaign-execution/WorkspacePaymentEscrowCard';
 import WorkspaceNeedClarificationCard from '@/components/dashboard/campaign-execution/WorkspaceNeedClarificationCard';
 import { useCurrency } from '@/context/CurrencyContext';
-import { convertCurrency } from '@/utils/currency';
 import { isComplete } from '@/services/deliverable-workflow';
 import { DeliverableService } from '@/services/deliverable.service';
 import { CampaignService } from '@/services/campaign.service';
@@ -94,11 +93,9 @@ export default function ParticipantDeliverablesPage({
   const isCampaignStarted =
     currentCampaign?.status === 'ACTIVE' || currentCampaign?.status === 'COMPLETED';
 
-  const { convert, currency, rates } = useCurrency();
+  const { convert, currency } = useCurrency();
   const sourceCurrency = participant?.agreedCurrency || currentCampaign?.budgetCurrency || 'USD';
-  const userCurrency = currency || 'INR';
-  const rawAgreedAmount = Number(participant?.agreedAmount || currentCampaign?.budgetMinPerInfluencer || 1000);
-  const convertedAgreedAmount = convertCurrency(rawAgreedAmount, sourceCurrency, userCurrency, rates);
+  const rawAgreedAmount = Number(participant?.agreedAmount ?? 0);
 
   // Combined value of all active/confirmed collabs for this campaign
   const combinedEscrowAmount = React.useMemo(() => {
@@ -298,13 +295,9 @@ export default function ParticipantDeliverablesPage({
             {/* Right: Vertical Box with Escrow Details & Need Clarification (Wider) */}
             <aside className="lg:col-span-5 xl:col-span-5 space-y-5 lg:sticky lg:top-6">
               <WorkspacePaymentEscrowCard
-                agreedAmount={convertedAgreedAmount}
-                agreedCurrency={userCurrency}
-                originalAmount={rawAgreedAmount}
-                originalCurrency={sourceCurrency}
+                agreedAmount={rawAgreedAmount}
+                agreedCurrency={sourceCurrency}
                 payouts={participant?.payouts || []}
-                deliverables={deliverables}
-                participantStatus={participant?.status}
               />
               <WorkspaceNeedClarificationCard
                 campaign={currentCampaign}
