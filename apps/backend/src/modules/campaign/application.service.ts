@@ -159,6 +159,10 @@ export class ApplicationService {
         })
       : null;
 
+    if (dto.socialAccountId && !socialAccount) {
+      throw new BadRequestException('The selected social account is no longer connected. Choose another account.');
+    }
+
     if (!socialAccount) {
       const userAccounts = await this.prisma.socialAccount.findMany({
         where: { userId, status: 'CONNECTED' },

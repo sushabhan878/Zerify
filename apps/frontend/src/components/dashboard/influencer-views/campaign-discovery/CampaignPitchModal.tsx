@@ -1,8 +1,9 @@
 'use client';
 
-import { readProfileCache, writeProfileCache } from '@/lib/profile-cache';
+import { useApiQuery } from '@/hooks/useApiQuery';
+import { ApplicationService } from '@/services/application.service';
+import Link from 'next/link';
 
-import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -28,6 +29,14 @@ interface CampaignPitchModalProps {
   onSuccess?: () => void;
 }
 
+interface ConnectedAccount {
+  id: string;
+  platform: string;
+  handle?: string;
+  username?: string;
+  status: string;
+}
+
 const TIMELINE_OPTIONS = [
   { value: '3', label: 'Within 3 days of product receipt / brief' },
   { value: '5', label: 'Within 5 days of product receipt / brief' },
@@ -45,6 +54,10 @@ export default function CampaignPitchModal({
   const { currency: userCurrency, symbol } = useCurrency();
   const [mounted, setMounted] = useState(false);
 
+  const [socialAccountId, setSocialAccountId] = useState('');
+  const accounts = useApiQuery<{ data: ConnectedAccount[] }>('/social/accounts', isOpen && Boolean(campaign));
+  const connectedAccounts = (accounts.data?.data ?? []).filter((account) => account.status === 'CONNECTED');
+  const hasSelectedAccount = connectedAccounts.some((account) => account.id === socialAccountId);
   const [proposedRate, setProposedRate] = useState('');
   const [pitchMessage, setPitchMessage] = useState('');
   const [contentIdea, setContentIdea] = useState('');
@@ -62,6 +75,7 @@ export default function CampaignPitchModal({
   // Reset form with clean placeholders whenever modal opens for a campaign
   useEffect(() => {
     if (isOpen) {
+      setSocialAccountId('');
       setProposedRate('');
       setPitchMessage('');
       setContentIdea('');
@@ -92,51 +106,14 @@ export default function CampaignPitchModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasSelectedAccount || isSubmitting) return;
     setIsSubmitting(true);
 
     try {
-      // Find connected social account
-      let socialAccountId = '';
-      const cached = typeof window !== 'undefined' ? readProfileCache('social') : null;
-      if (cached) {
-        try {
-          const accounts = JSON.parse(cached);
-          if (Array.isArray(accounts) && accounts.length > 0) {
-            const campaignPlatforms = (campaign?.targetPlatforms || []).map((p: string) => p.toUpperCase());
-            const matched = accounts.find((a: any) => campaignPlatforms.includes(String(a.platform).toUpperCase()));
-            socialAccountId = matched ? matched.id : accounts[0].id;
-          }
-        } catch (_) { }
-      }
-
-      // If not in cache, silently fetch from API
-      if (!socialAccountId) {
-        try {
-          const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
-          const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-          const res = await fetch(`${apiUrl}/social/accounts`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data?.data) && data.data.length > 0) {
-              const campaignPlatforms = (campaign?.targetPlatforms || []).map((p: string) => p.toUpperCase());
-              const matched = data.data.find((a: any) => campaignPlatforms.includes(String(a.platform).toUpperCase()));
-              socialAccountId = matched ? matched.id : data.data[0].id;
-              if (typeof window !== 'undefined') {
-                try {
-                  writeProfileCache('social', JSON.stringify(data.data));
-                } catch (_) { }
-              }
-            }
-          }
-        } catch (_) { }
-      }
-
-      const { ApplicationService } = await import('@/services/application.service');
       await ApplicationService.applyToCampaign(campaign.id, {
-        socialAccountId: socialAccountId || undefined as any,
-        proposedAmount: Number(proposedRate) || undefined,
+        socialAccountId,
+        proposedAmount: proposedRate === '' ? undefined : Number(proposedRate),
+        proposedCurrency: userCurrency,
         applicationMessage: pitchMessage.slice(0, 300),
         contentIdea: contentIdea.slice(0, 300) || pitchMessage.slice(0, 300),
         portfolioUrls: sampleLink ? [sampleLink] : [],
@@ -200,6 +177,34 @@ export default function CampaignPitchModal({
                 <Sparkles className={`w-3 h-3 text-purple-300 light:text-purple-600 ${isGeneratingAi ? 'animate-spin' : ''}`} />
                 <span>{isGeneratingAi ? 'Drafting...' : 'AI Enhance Pitch'}</span>
               </button>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="pitch-social-account" className="block text-xs font-semibold text-slate-300 light:text-slate-700">Apply with</label>
+              <select
+                id="pitch-social-account"
+                value={socialAccountId}
+                onChange={(event) => setSocialAccountId(event.target.value)}
+                disabled={accounts.isPending || accounts.isError || isSubmitting || connectedAccounts.length === 0}
+                required
+                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2.5 text-white focus-visible:ring-2 focus-visible:ring-purple-400 light:border-slate-300 light:bg-white light:text-slate-900"
+              >
+                <option value="">{accounts.isPending ? 'Loading connected accounts…' : 'Choose a connected account'}</option>
+                {connectedAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.platform} · {account.handle || account.username || 'Connected account'}
+                  </option>
+                ))}
+              </select>
+              {accounts.isError ? (
+                <button type="button" onClick={() => void accounts.refetch()} className="text-purple-300 underline light:text-purple-700">
+                  Could not load accounts. Retry
+                </button>
+              ) : !accounts.isPending && !connectedAccounts.length && (
+                <Link href="/dashboard/settings#social" className="text-purple-300 underline light:text-purple-700">
+                  Connect a social account to apply
+                </Link>
+              )}
             </div>
 
             {/* Proposed Rate */}
@@ -366,7 +371,7 @@ export default function CampaignPitchModal({
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={isSubmitting || (campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline')}
+                disabled={!hasSelectedAccount || isSubmitting || (campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline')}
                 className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white keep-white text-xs sm:text-sm font-bold shadow-xl shadow-purple-950/50 flex items-center justify-center gap-2 transition-all disabled:opacity-50 hover:scale-[1.01] active:scale-[0.99]"
               >
                 {isSubmitting ? (

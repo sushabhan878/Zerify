@@ -12,7 +12,7 @@ describe('withdrawn campaign reapplication', () => {
       campaignApplication: { findUnique: jest.fn().mockResolvedValue(previous), update: jest.fn().mockResolvedValue(previous), create: jest.fn() } };
     prisma = {
       influencerProfile: { findUnique: jest.fn().mockResolvedValue({ id: 'profile', user: { id: 'creator', name: 'Creator' } }) },
-      socialAccount: { findFirst: jest.fn().mockResolvedValue({ id: 'social', platform: 'INSTAGRAM' }) },
+      socialAccount: { findFirst: jest.fn().mockResolvedValue({ id: 'social', platform: 'INSTAGRAM' }), findMany: jest.fn() },
       $transaction: jest.fn(fn => fn(tx)),
     };
     service = new ApplicationService(repository, prisma, { enqueue: jest.fn() } as any);
@@ -23,6 +23,13 @@ describe('withdrawn campaign reapplication', () => {
     expect(tx.campaignApplication.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'same-application' }, data: expect.objectContaining({ status: 'APPLIED', withdrawnAt: null, reviewNotes: null, proposedAmount: 1500 }),
     }));
+  });
+  it('rejects an explicitly selected unavailable account without substituting another one', async () => {
+    prisma.socialAccount.findFirst.mockResolvedValue(null);
+    await expect(service.applyToCampaign('creator', 'campaign', { socialAccountId: 'disconnected-account' }))
+      .rejects.toThrow('selected social account is no longer connected');
+    expect(prisma.socialAccount.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
   it('rechecks duplicates after acquiring the campaign lock', async () => {
     tx.campaignApplication.findUnique.mockResolvedValue({ id: 'same-application', status: 'APPLIED' });
