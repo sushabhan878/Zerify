@@ -33,6 +33,7 @@ describe('Campaign editing and soft deletion', () => {
         { id: 'app-b', influencerProfile: { userId: 'creator-b' } },
       ]) },
       campaignParticipant: {
+        findFirst: jest.fn().mockResolvedValue(null),
         count: jest.fn().mockResolvedValue(2),
         findMany: jest.fn().mockResolvedValue([
           { applicationId: 'app-a', influencerProfile: { userId: 'creator-a' } },
@@ -117,6 +118,13 @@ describe('Campaign editing and soft deletion', () => {
     tx.campaign.findUnique.mockResolvedValue({ ...draft, ...first, status: CampaignStatus.OPEN });
     await expect(service.publish('campaign')).resolves.toMatchObject({ status: 'OPEN', publishedAt: first.publishedAt });
     expect(tx.campaign.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves funded collaborations when a brand tries to cancel or delete a campaign', async () => {
+    tx.campaignParticipant.findFirst.mockResolvedValue({ id: 'funded-collaboration' });
+    await expect(service.cancel('campaign')).rejects.toThrow('Resolve the funded collaborations');
+    await expect(service.delete('campaign')).rejects.toThrow('Resolve the funded collaborations');
+    expect(tx.campaign.update).not.toHaveBeenCalled();
   });
 
   it('rejects edits to deleted campaigns', async () => {

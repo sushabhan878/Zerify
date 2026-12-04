@@ -227,8 +227,8 @@ export class OfferService {
         await this.messageService.createSystemMessage({
           conversationId: conversation.id,
           text: isBrandAcceptingCreatorCounter
-            ? `🎉 Brand accepted ${influencerName}'s counter offer for "${campaignTitle}"! The collaboration is now active.`
-            : `🎉 ${influencerName} accepted the offer for "${campaignTitle}" and started the project! The collaboration is now active.`,
+            ? `🎉 Brand accepted ${influencerName}'s counter offer for "${campaignTitle}"! The collaboration is confirmed.`
+            : `🎉 ${influencerName} accepted the offer for "${campaignTitle}"! The collaboration is confirmed.`,
           systemEvent: 'COLLABORATION_OFFER_ACCEPTED',
           metadata: {
             offerId: offer.id,

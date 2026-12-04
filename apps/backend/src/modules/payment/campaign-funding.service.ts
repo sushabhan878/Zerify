@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Campaign, CampaignParticipant, FinancialAccountType, Prisma } from '@prisma/client';
+import { isDeliverableComplete } from '../campaign/deliverable-rules';
 import { PrismaService } from '../../database/prisma.service';
 import { FeeEngine } from './fee-engine.service';
 import { LedgerService } from './ledger.service';
@@ -49,12 +50,24 @@ export class CampaignFundingService {
     return breakdown;
   }
 
-  async getStartQuote(id: string) {
+  async getStartQuote(id: string, completedParticipantId?: string) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${id} FOR UPDATE`;
       const campaign = await tx.campaign.findUnique({ where: { id } });
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const participants = await tx.campaignParticipant.findMany({ where: { campaignId: id, status: 'CONFIRMED' } });
+      const participants = await tx.campaignParticipant.findMany({
+        where: completedParticipantId
+          ? { campaignId: id, id: completedParticipantId, status: 'PARTICIPANT_COMPLETED' }
+          : { campaignId: id, status: 'CONFIRMED' },
+        include: { deliverables: true },
+      });
+      if (completedParticipantId) {
+        const participant = participants[0];
+        if (!participant?.deliverables.length || !participant.deliverables.every(isDeliverableComplete)) {
+          throw new BadRequestException('The collaboration is not eligible for settlement');
+        }
+        await this.assertLegacySettlementCanUseCampaignFunds(tx, participant);
+      }
       const quote = await this.fundingQuote(tx, campaign, participants);
       const toAmount = (value: bigint) => Number(fromMinor(Number(value), quote.currency));
       return {
@@ -64,6 +77,27 @@ export class CampaignFundingService {
         shortfallAmount: toAmount(quote.required > quote.available ? quote.required - quote.available : 0n),
       };
     }, { maxWait: 15000, timeout: 30000 });
+  }
+
+  async assertLegacySettlementCanUseCampaignFunds(
+    tx: Prisma.TransactionClient,
+    participant: Pick<CampaignParticipant, 'campaignId' | 'influencerProfileId' | 'allocationStatus' | 'agreedAmount'>,
+  ) {
+    if (participant.allocationStatus !== 'PENDING' || participant.agreedAmount <= 0) return;
+    const priorTransfer = await tx.ledgerTransaction.findUnique({
+      where: { idempotencyKey: `payable:${participant.campaignId}:${participant.influencerProfileId}` },
+      select: { id: true },
+    });
+    if (priorTransfer) throw new ConflictException('An earlier payable transfer exists for this collaboration. Contact support to reconcile it.');
+    const finance = await tx.campaignFinance.findUnique({ where: { campaignId: participant.campaignId } });
+    if (!finance) return;
+    const heldPayable = await this.ledger.getBalance({
+      ownerType: 'CAMPAIGN', ownerId: participant.campaignId,
+      accountType: FinancialAccountType.INFLUENCER_PAYABLE, currency: finance.currency,
+    }, tx);
+    if (heldPayable > 0n) {
+      throw new ConflictException('This campaign has funds in its earlier settlement balance. Contact support to attribute them.');
+    }
   }
 
   /** Caller holds the campaign row lock and activates participants in the same transaction. */
@@ -81,6 +115,18 @@ export class CampaignFundingService {
     await tx.campaignParticipant.updateMany({
       where: { id: { in: quote.participantIds } },
       data: { allocationStatus: 'ALLOCATED' },
+    });
+  }
+
+  async releaseCancelledReservation(tx: Prisma.TransactionClient, campaignId: string, participant: FundingParticipant) {
+    if (participant.allocationStatus !== 'ALLOCATED') return;
+    const finance = await tx.campaignFinance.findUnique({ where: { campaignId } });
+    if (!finance?.isFunded) throw new ConflictException('The campaign reservation could not be reconciled');
+    const { baseAmountMinor } = this.breakdownForParticipant(participant, finance.currency, finance.feePlanId ?? undefined);
+    if (finance.committedAmountMinor < baseAmountMinor) throw new ConflictException('The campaign reservation could not be reconciled');
+    await tx.campaignFinance.update({
+      where: { campaignId },
+      data: { committedAmountMinor: { decrement: baseAmountMinor } },
     });
   }
 

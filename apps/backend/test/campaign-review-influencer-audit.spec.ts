@@ -259,14 +259,20 @@ describe('Campaign, Review, Discovery, Offer & Influencer Audit (Bugs 055, 058, 
     });
 
     it('rejects cancelling an already PARTICIPANT_COMPLETED collaborator', async () => {
-      const repo: any = {
-        findParticipantById: jest.fn().mockResolvedValue({
-          id: 'part-1',
-          status: ParticipantStatus.PARTICIPANT_COMPLETED,
-          campaign: { brandProfile: { userId: 'brand-1' } },
-        }),
+      const prisma = {
+        campaignParticipant: {
+          findUnique: jest.fn().mockResolvedValue({
+            campaignId: 'campaign-1', campaign: { brandProfile: { userId: 'brand-1' } },
+          }),
+        },
+        $transaction: jest.fn(async (run) => run({
+          $queryRaw: jest.fn(),
+          campaignParticipant: {
+            findUniqueOrThrow: jest.fn().mockResolvedValue({ status: ParticipantStatus.PARTICIPANT_COMPLETED }),
+          },
+        })),
       };
-      const participantService = new ParticipantService(repo, {} as any, {} as any);
+      const participantService = new ParticipantService({} as any, prisma as any, {} as any, {} as any);
       await expect(
         participantService.cancelParticipant('brand-1', 'part-1'),
       ).rejects.toThrow(BadRequestException);

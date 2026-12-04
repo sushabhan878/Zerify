@@ -8,7 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { PaymentStatus, Prisma, RefundStatus } from '@prisma/client';
+import { FinancialAccountType, PaymentStatus, Prisma, RefundStatus } from '@prisma/client';
 import { PaymentRepository, PrismaLike } from './payment.repository';
 import { LedgerService } from './ledger.service';
 import { FeeEngine } from './fee-engine.service';
@@ -630,10 +630,10 @@ export class PaymentService {
         currency: payment.currency,
         fundedAmountMinor,
         grossBudgetMinor: existing?.grossBudgetMinor ?? payment.amountMinor,
-        remainingAmountMinor:
-          fundedAmountMinor -
-          (existing?.paidOutAmountMinor ?? 0n) -
-          (existing?.refundedAmountMinor ?? 0n),
+        remainingAmountMinor: await this.ledger.getBalance({
+          ownerType: 'CAMPAIGN', ownerId: payment.campaignId,
+          accountType: FinancialAccountType.CAMPAIGN_FUNDS, currency: payment.currency,
+        }, client),
         isFunded: true,
         fundedAt: existing?.fundedAt ?? new Date(),
         feePlanId: breakdown.snapshot.feePlanId as string,
@@ -882,10 +882,10 @@ export class PaymentService {
           {
             refundedAmountMinor,
             isFunded: finance.fundedAmountMinor > refundedAmountMinor,
-            remainingAmountMinor:
-              finance.fundedAmountMinor -
-              refundedAmountMinor -
-              finance.paidOutAmountMinor,
+            remainingAmountMinor: await this.ledger.getBalance({
+              ownerType: 'CAMPAIGN', ownerId: payment.campaignId,
+              accountType: FinancialAccountType.CAMPAIGN_FUNDS, currency: refund.currency,
+            }, client),
           },
           client,
         );

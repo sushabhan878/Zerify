@@ -4,6 +4,8 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { CampaignSettlementService } from '../payment/campaign-settlement.service';
+import { isDeliverableComplete } from './deliverable-rules';
 import { CampaignFundingService } from '../payment/campaign-funding.service';
 import { CampaignRepository } from './campaign.repository';
 import { ParticipantStatus, OfferStatus } from '@prisma/client';
@@ -15,6 +17,7 @@ export class ParticipantService {
     private readonly repository: CampaignRepository,
     private readonly prisma: PrismaService,
     private readonly funding: CampaignFundingService,
+    private readonly settlement: CampaignSettlementService,
   ) {}
 
   async listCampaignParticipants(campaignId: string, userId: string) {
@@ -125,119 +128,70 @@ export class ParticipantService {
   }
 
   async completeParticipant(userId: string, participantId: string) {
-    const participant = await this.repository.findParticipantById(participantId);
-    if (!participant) {
-      throw new NotFoundException('Participant not found');
-    }
-
-    // Only brand can mark completed
-    if (participant.campaign.brandProfile.userId !== userId) {
-      throw new ForbiddenException('Only the campaign owner can complete a participant');
-    }
-
-    // Check if all deliverables are approved/verified
-    const allDeliverables = participant.deliverables || [];
-    if (participant.status !== 'PARTICIPANT_ACTIVE' || allDeliverables.length === 0) {
-      throw new BadRequestException('Only an active collaboration with deliverables can be completed');
-    }
-    const pendingDeliverables = allDeliverables.filter(
-      (d) => d.status !== 'VERIFIED' && !(d.status === 'APPROVED' && (d.requirements as any)?.requiresPublication === false),
-    );
-
-    if (pendingDeliverables.length > 0) {
-      throw new BadRequestException(
-        `Cannot complete participant with ${pendingDeliverables.length} unapproved/unverified deliverables`,
-      );
-    }
-
-    const updated = await this.repository.updateParticipantStatus(
-      participantId,
-      ParticipantStatus.PARTICIPANT_COMPLETED,
-    );
-
-    // Auto-record to influencer brand partner network
-    try {
-      if (participant.influencerProfileId && participant.campaign?.brandProfileId) {
-        const brand = participant.campaign.brandProfile;
-        const brandName = (brand as any).user?.name || brand.companyName || 'Brand Partner';
-        const contactLead = (brand as any).user?.name || 'Brand Partnerships Lead';
-        const campaignRecord = participant.campaign.title || 'Completed Campaign';
-
-        const existing = await (this.prisma as any).influencerBrandPartner.findUnique({
-          where: {
-            influencerProfileId_brandProfileId: {
-              influencerProfileId: participant.influencerProfileId,
-              brandProfileId: participant.campaign.brandProfileId,
-            },
-          },
-        });
-
-        if (existing) {
-          const newDeals = existing.totalDeals + 1;
-          const newPaid = existing.totalPaid || 0;
-          const pastList = Array.isArray(existing.pastCampaignsList)
-            ? [...existing.pastCampaignsList, campaignRecord]
-            : [campaignRecord];
-
-          await (this.prisma as any).influencerBrandPartner.update({
-            where: { id: existing.id },
-            data: {
-              totalDeals: newDeals,
-              totalPaid: newPaid,
-              lastWorked: new Date(),
-              pastCampaignsList: pastList,
-              relationshipTag:
-                newDeals >= 2 && existing.relationshipTag !== 'PREFERRED'
-                  ? 'REPEAT_SPONSOR'
-                  : existing.relationshipTag,
-            },
-          });
-        } else {
-          await (this.prisma as any).influencerBrandPartner.create({
-            data: {
-              influencerProfileId: participant.influencerProfileId,
-              brandProfileId: participant.campaign.brandProfileId,
-              totalDeals: 1,
-              totalPaid: 0,
-              lastWorked: new Date(),
-              pastCampaignsList: [campaignRecord],
-              relationshipTag: 'COMPLETED',
-              contactPerson: contactLead,
-              contactRole: 'Influencer Marketing Manager',
-              rating: 5.0,
-            },
-          });
-        }
+    const participant = await this.requireCampaignOwner(userId, participantId);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${participant.campaignId} FOR UPDATE`;
+      const current = await tx.campaignParticipant.findUniqueOrThrow({
+        where: { id: participantId }, include: { deliverables: true, campaign: { select: { status: true } } },
+      });
+      if (current.status === 'PARTICIPANT_COMPLETED') return current;
+      if (current.status !== 'PARTICIPANT_ACTIVE' || !['OPEN', 'FILLING', 'ACTIVE'].includes(current.campaign.status)) {
+        throw new BadRequestException('Only an active collaboration in a live campaign can be completed');
       }
-    } catch (e) {
-      console.warn('Could not auto-record influencer brand partner network entry:', e);
-    }
+      if (!current.deliverables.length || !current.deliverables.every(isDeliverableComplete)) {
+        throw new BadRequestException('All required deliverables must be approved or verified before completion');
+      }
 
-    return updated;
+      await tx.campaignParticipant.update({
+        where: { id: participantId },
+        data: { status: 'PARTICIPANT_COMPLETED', completedAt: new Date() },
+      });
+      await this.settlement.creditCompletedCollaboration(tx, participantId, userId);
+      return tx.campaignParticipant.findUniqueOrThrow({ where: { id: participantId } });
+    }, { maxWait: 15000, timeout: 30000 });
+  }
+
+  async getSettlementQuote(userId: string, participantId: string) {
+    const participant = await this.requireCampaignOwner(userId, participantId);
+    return this.funding.getStartQuote(participant.campaignId, participantId);
+  }
+
+  async settleParticipant(userId: string, participantId: string) {
+    const participant = await this.requireCampaignOwner(userId, participantId);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${participant.campaignId} FOR UPDATE`;
+      return this.settlement.creditCompletedCollaboration(tx, participantId, userId, true);
+    }, { maxWait: 15000, timeout: 30000 });
   }
 
   async cancelParticipant(userId: string, participantId: string) {
-    const participant = await this.repository.findParticipantById(participantId);
-    if (!participant) {
-      throw new NotFoundException('Participant not found');
-    }
+    const participant = await this.requireCampaignOwner(userId, participantId);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${participant.campaignId} FOR UPDATE`;
+      const current = await tx.campaignParticipant.findUniqueOrThrow({ where: { id: participantId } });
+      if (current.status === 'PARTICIPANT_CANCELLED') return current;
+      if (current.status === 'PARTICIPANT_COMPLETED') {
+        throw new BadRequestException('Cannot cancel an already completed collaboration');
+      }
 
-    const isBrand = participant.campaign.brandProfile.userId === userId;
-    if (!isBrand) {
-      throw new ForbiddenException('Only the campaign owner can cancel participant collaboration');
-    }
+      await this.funding.releaseCancelledReservation(tx, participant.campaignId, current);
+      return tx.campaignParticipant.update({
+        where: { id: participantId },
+        data: { status: 'PARTICIPANT_CANCELLED', cancelledAt: new Date(), allocationStatus: 'CANCELLED' },
+      });
+    }, { maxWait: 15000, timeout: 30000 });
+  }
 
-    if (participant.status === ParticipantStatus.PARTICIPANT_COMPLETED) {
-      throw new BadRequestException('Cannot cancel an already completed collaboration');
+  private async requireCampaignOwner(userId: string, participantId: string) {
+    const participant = await this.prisma.campaignParticipant.findUnique({
+      where: { id: participantId },
+      select: { campaignId: true, campaign: { select: { brandProfile: { select: { userId: true } } } } },
+    });
+    if (!participant) throw new NotFoundException('Participant not found');
+    if (participant.campaign.brandProfile.userId !== userId) {
+      throw new ForbiddenException('Only the campaign owner can manage this collaboration');
     }
-    if (participant.status === ParticipantStatus.PARTICIPANT_CANCELLED) {
-      throw new BadRequestException('Collaboration has already been cancelled');
-    }
-
-    return this.repository.updateParticipantStatus(
-      participantId,
-      ParticipantStatus.PARTICIPANT_CANCELLED,
-    );
+    return participant;
   }
 
   async listBrandDeals(userId: string) {

@@ -16,6 +16,7 @@ describe('campaign funding at start', () => {
         update: jest.fn(),
       },
       campaignParticipant: { updateMany: jest.fn() },
+      ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
       zerifyRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: null } }) },
     };
     funding = new CampaignFundingService({} as any, new FeeEngine(), ledger);
@@ -51,5 +52,27 @@ describe('campaign funding at start', () => {
   it('allows non-cash collaborations without a payment', async () => {
     await expect(funding.reserveForStart(tx, campaign, [{ ...creator, agreedAmount: 0 }])).resolves.toBeUndefined();
     expect(tx.campaignFinance.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('blocks fresh funding when a completed collaboration has an earlier payable transfer', async () => {
+    tx.ledgerTransaction.findUnique.mockResolvedValue({ id: 'previous-transfer' });
+    const participant = { ...creator, campaignId: campaign.id, influencerProfileId: 'creator-profile' };
+
+    await expect(funding.assertLegacySettlementCanUseCampaignFunds(tx, participant))
+      .rejects.toThrow('An earlier payable transfer exists');
+    expect(tx.ledgerTransaction.findUnique).toHaveBeenCalledWith({
+      where: { idempotencyKey: 'payable:campaign:creator-profile' },
+      select: { id: true },
+    });
+    expect(ledger.getBalance).not.toHaveBeenCalled();
+  });
+
+  it('blocks fresh funding while legacy payables are still held at the campaign', async () => {
+    const participant = { ...creator, campaignId: campaign.id, influencerProfileId: 'creator-profile' };
+    await expect(funding.assertLegacySettlementCanUseCampaignFunds(tx, participant))
+      .rejects.toThrow('earlier settlement balance');
+
+    ledger.getBalance.mockResolvedValue(0n);
+    await expect(funding.assertLegacySettlementCanUseCampaignFunds(tx, participant)).resolves.toBeUndefined();
   });
 });

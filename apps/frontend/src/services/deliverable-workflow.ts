@@ -26,7 +26,7 @@ export function nextAction(participant: { status: string; deliverables?: Partici
   const items = participant.deliverables || [];
   if (participant.campaign?.status === 'DELETED') return { label: 'View Records', message: 'Campaign deleted by brand · Records retained', state: 'DELETED' };
   if (participant.status === 'PARTICIPANT_CANCELLED') return { label: 'View Campaign', message: 'Collaboration cancelled', state: 'CANCELLED' };
-  if (participant.status === 'PARTICIPANT_COMPLETED') return { label: 'View Payment', message: 'All deliverables approved · Payment processing', state: 'COMPLETED' };
+  if (participant.status === 'PARTICIPANT_COMPLETED') return { label: 'View Payment', message: 'All deliverables approved', state: 'COMPLETED' };
   if (participant.status === 'CONFIRMED') return { label: 'Start Campaign', message: 'Campaign accepted · Review brief to begin', state: 'ACCEPTED' };
   if (items.some(d => d.status === 'REVISION_REQUESTED')) return { label: 'Fix & Resubmit', message: 'Action required · Brand requested changes', state: 'REVISION_REQUIRED' };
   if (items.some(d => ['PENDING', 'IN_PROGRESS'].includes(d.status))) {

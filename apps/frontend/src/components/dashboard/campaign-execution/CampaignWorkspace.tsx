@@ -185,6 +185,7 @@ export default function CampaignWorkspace({ participantId, onBack, onNavigate }:
           <WorkspacePaymentEscrowCard
             agreedAmount={rawAgreedAmount}
             agreedCurrency={sourceCurrency}
+            allocationStatus={participant.allocationStatus}
             payouts={participant.payouts}
           />
           <WorkspaceNeedClarificationCard

@@ -282,19 +282,7 @@ export class CampaignService {
   }
 
   async cancelCampaign(campaignId: string) {
-    const campaign = await this.repository.findCampaignById(campaignId);
-    if (!campaign) {
-      throw new NotFoundException('Campaign not found');
-    }
-
-    if (campaign.status === CampaignStatus.DELETED) throw new BadRequestException('Campaign has been deleted');
-    if (campaign.status === CampaignStatus.COMPLETED) {
-      throw new BadRequestException('Cannot cancel a completed campaign');
-    }
-
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.CANCELLED, campaign.status, {
-      cancelledAt: new Date(),
-    });
+    return this.lifecycle.cancel(campaignId);
   }
 
   getStartFunding(campaignId: string) {

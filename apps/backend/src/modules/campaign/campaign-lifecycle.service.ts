@@ -128,14 +128,39 @@ export class CampaignLifecycleService {
     }, { maxWait: 15000, timeout: 30000 });
   }
 
+  async cancel(campaignId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await this.lockCampaign(tx, campaignId);
+      if (campaign.status === CampaignStatus.CANCELLED) return campaign;
+      if (['COMPLETED', 'DELETED'].includes(campaign.status)) {
+        throw new BadRequestException('This campaign can no longer be cancelled');
+      }
+      await this.assertNoReservations(tx, campaignId);
+      const now = new Date();
+      return tx.campaign.update({
+        where: { id: campaignId },
+        data: { status: CampaignStatus.CANCELLED, cancelledAt: now, applicationsClosedAt: campaign.applicationsClosedAt ?? now },
+        include: relations,
+      });
+    }, { timeout: 30000 });
+  }
+
   async delete(campaignId: string) {
     return this.prisma.$transaction(async (tx) => {
       const campaign = await this.lockCampaign(tx, campaignId);
       if (campaign.status === CampaignStatus.DELETED) return campaign;
+      await this.assertNoReservations(tx, campaignId);
       const updated = await tx.campaign.update({ where: { id: campaignId }, data: { status: CampaignStatus.DELETED, applicationsClosedAt: campaign.applicationsClosedAt ?? new Date() }, include: relations });
       await this.notify(tx, updated, OUTBOX_EVENTS.CAMPAIGN_DELETED);
       return updated;
     }, { timeout: 30000 });
+  }
+
+  private async assertNoReservations(tx: Prisma.TransactionClient, campaignId: string) {
+    const funded = await tx.campaignParticipant.findFirst({
+      where: { campaignId, allocationStatus: 'ALLOCATED' }, select: { id: true },
+    });
+    if (funded) throw new BadRequestException('Resolve the funded collaborations before cancelling or deleting this campaign');
   }
 
   private async lockCampaign(tx: Prisma.TransactionClient, id: string) {

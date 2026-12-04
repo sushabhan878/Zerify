@@ -22,12 +22,14 @@ const payoutLabels: Record<string, string> = {
 interface WorkspacePaymentEscrowCardProps {
   agreedAmount?: number;
   agreedCurrency?: string;
+  allocationStatus?: string;
   payouts?: PayoutItem[];
 }
 
 export default function WorkspacePaymentEscrowCard({
   agreedAmount = 0,
   agreedCurrency = 'INR',
+  allocationStatus,
   payouts = [],
 }: WorkspacePaymentEscrowCardProps) {
   return (
@@ -44,6 +46,12 @@ export default function WorkspacePaymentEscrowCard({
         </div>
       </header>
 
+      {allocationStatus === 'ALLOCATED' && (
+        <p className="text-sm text-slate-300 light:text-slate-700">Funds reserved for this collaboration.</p>
+      )}
+      {allocationStatus === 'RELEASED' && (
+        <p className="text-sm text-emerald-400 light:text-emerald-700">Creator payable credited.</p>
+      )}
       <div className="space-y-3">
         <h4 className="text-sm font-semibold text-slate-200 light:text-slate-900">Campaign payouts</h4>
         {payouts.length === 0 ? (

@@ -123,7 +123,7 @@ export default function OfferDetailModal({
               </span>
             </div>
             <div className="text-right">
-              <span className="text-[10px] text-slate-400 light:text-slate-500 font-bold block">Escrow Protected</span>
+              <span className="text-[10px] text-slate-400 light:text-slate-500 font-bold block">Agreed compensation</span>
               <span className="text-xs font-bold text-emerald-400 light:text-emerald-600">100% Guaranteed</span>
             </div>
           </div>

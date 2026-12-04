@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import DeliverableReviewCard from './DeliverableReviewCard';
+import CompletedCollaborationPayment from './CompletedCollaborationPayment';
 import ManageDeliverableOverviewCard from './ManageDeliverableOverviewCard';
 import StartCampaignConfirmationModal from './StartCampaignConfirmationModal';
 import BrandDepositFundsModal from '@/components/dashboard/payment-views/BrandDepositFundsModal';
@@ -41,6 +42,9 @@ export default function ParticipantDeliverablesPage({
   const [liveCampaign, setLiveCampaign] = useState<any>(null);
 
   const campaignId = campaign?.id || participant?.campaignId;
+  const paymentDetails = useApiQuery<{ allocationStatus: string; payouts: any[] }>(
+    `/participants/${participant.id}`, Boolean(participant.id),
+  );
   const funding = useApiQuery<StartFundingQuote>(`/campaigns/${campaignId}/start-funding`, isConfirmModalOpen && Boolean(campaignId));
   const [checkoutQuote, setCheckoutQuote] = useState<StartFundingQuote | null>(null);
 
@@ -281,8 +285,18 @@ export default function ParticipantDeliverablesPage({
               <WorkspacePaymentEscrowCard
                 agreedAmount={rawAgreedAmount}
                 agreedCurrency={sourceCurrency}
-                payouts={participant?.payouts || []}
+                allocationStatus={paymentDetails.data?.allocationStatus ?? participant.allocationStatus}
+                payouts={paymentDetails.data?.payouts ?? participant.payouts}
               />
+              {campaignId && isCompleted && isAllDone && rawAgreedAmount > 0 &&
+                (paymentDetails.data?.allocationStatus ?? participant.allocationStatus) !== 'RELEASED' && (
+                  <CompletedCollaborationPayment
+                    participantId={participant.id}
+                    campaignId={campaignId}
+                    campaignTitle={currentCampaign?.title}
+                    onRefresh={() => { void paymentDetails.refetch(); onRefresh(); }}
+                  />
+              )}
               <WorkspaceNeedClarificationCard
                 campaign={currentCampaign}
                 participantCampaignId={participant?.campaignId}

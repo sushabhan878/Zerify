@@ -3,11 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { FinancialAccountType, Prisma } from '@prisma/client';
-import { PaymentRepository, PrismaLike } from './payment.repository';
+import { CampaignSettlementService } from './campaign-settlement.service';
+import { isDeliverableComplete } from '../campaign/deliverable-rules';
+import { PaymentRepository } from './payment.repository';
 import { LedgerService } from './ledger.service';
 import { FeeEngine } from './fee-engine.service';
 import { fromMinor, toMinor } from './money.util';
@@ -21,11 +22,10 @@ import { fromMinor, toMinor } from './money.util';
  */
 @Injectable()
 export class CampaignFinanceService {
-  private readonly logger = new Logger(CampaignFinanceService.name);
-
   constructor(
     private readonly repository: PaymentRepository,
     private readonly ledger: LedgerService,
+    private readonly settlement: CampaignSettlementService,
     private readonly feeEngine: FeeEngine,
   ) {}
 
@@ -60,6 +60,7 @@ export class CampaignFinanceService {
         refundedAmount: fromMinor(0, currency),
         paidOutAmount: fromMinor(0, currency),
         remainingAmount: fromMinor(0, currency),
+        reservedAmount: fromMinor(0, currency),
         ledgerCampaignFunds: fromMinor(Number(campaignFunds), currency),
         isFunded: false,
         fundedAt: null,
@@ -76,9 +77,8 @@ export class CampaignFinanceService {
       taxAmount: fromMinor(Number(finance.taxAmountMinor), currency),
       refundedAmount: fromMinor(Number(finance.refundedAmountMinor), currency),
       paidOutAmount: fromMinor(Number(finance.paidOutAmountMinor), currency),
-      remainingAmount: fromMinor(Number(finance.remainingAmountMinor), currency),
-      // Surfaced so a divergence between the read model and the ledger is
-      // visible rather than silent.
+      remainingAmount: fromMinor(Number(campaignFunds), currency),
+      reservedAmount: fromMinor(Number(finance.committedAmountMinor), currency),
       ledgerCampaignFunds: fromMinor(Number(campaignFunds), currency),
       isFunded: finance.isFunded,
       fundedAt: finance.fundedAt,
@@ -166,132 +166,25 @@ export class CampaignFinanceService {
     };
   }
 
-  /**
-   * Records a confirmed influencer's compensation and reserves it against the
-   * campaign's funded balance.
-   *
-   * The committed total can never exceed what has been funded — a campaign
-   * cannot promise money it does not hold (TRD §44).
-   */
-  async commitParticipant(params: {
-    campaignId: string;
-    brandProfileId: string;
-    influencerProfileId: string;
-    agreedAmount: string | number;
-    currency?: string;
-  }) {
-    const campaign = await this.repository.findCampaignById(params.campaignId);
-    if (!campaign) throw new NotFoundException(`Campaign ${params.campaignId} not found`);
-    if (campaign.brandProfileId !== params.brandProfileId) {
-      throw new ForbiddenException('Campaign does not belong to this brand');
-    }
-
-    const participant = await this.repository.findCampaignParticipant(
-      params.campaignId,
-      params.influencerProfileId,
-    );
-    if (!participant) {
-      throw new BadRequestException('Influencer is not a participant of this campaign');
-    }
-
-    const currency = (params.currency ?? campaign.budgetCurrency ?? 'INR').toUpperCase();
-    const amountMinor = BigInt(toMinor(params.agreedAmount, currency));
-
-    return this.repository.runInTransaction(async (client) => {
-      const finance = await this.repository.findCampaignFinance(params.campaignId, client);
-      if (!finance?.isFunded) {
-        throw new ConflictException('Campaign must be funded before compensation is committed');
-      }
-
-      const availableMinor =
-        finance.fundedAmountMinor - finance.committedAmountMinor - finance.refundedAmountMinor;
-
-      if (amountMinor > availableMinor) {
-        throw new ConflictException(
-          `Committing ${params.agreedAmount} ${currency} exceeds the campaign's uncommitted balance of ` +
-            `${fromMinor(Number(availableMinor), currency)} ${currency}`,
-        );
-      }
-
-      const committedAmountMinor = finance.committedAmountMinor + amountMinor;
-
-      await this.repository.upsertCampaignFinance(
-        params.campaignId,
-        { committedAmountMinor },
-        client,
-      );
-
-      return { campaignId: params.campaignId, influencerProfileId: params.influencerProfileId, committedAmountMinor };
-    });
-  }
-
-  /**
-   * Settles a campaign on completion: the ring-fenced funds are split into the
-   * influencer's payable, platform revenue, and tax, and the campaign's
-   * payable counter is updated. Idempotent per campaign.
-   */
+  /** Retry outstanding completed collaborations using confirmed campaign funds. */
   async settle(params: { campaignId: string; actorBrandProfileId?: string | null }) {
-    const campaign = await this.repository.findCampaignById(params.campaignId);
-    if (!campaign) throw new NotFoundException(`Campaign ${params.campaignId} not found`);
-
-    if (params.actorBrandProfileId && campaign.brandProfileId !== params.actorBrandProfileId) {
-      throw new ForbiddenException('Campaign does not belong to this brand');
-    }
-
     return this.repository.runInTransaction(async (client) => {
-      await (this.repository as any).lockCampaignRow?.(params.campaignId, client);
-      const finance = await this.repository.findCampaignFinance(params.campaignId, client);
-      if (!finance?.isFunded) {
-        throw new ConflictException('Campaign has not been funded');
+      await this.repository.lockCampaignRow(params.campaignId, client);
+      const campaign = await client.campaign.findUnique({ where: { id: params.campaignId } });
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      if (params.actorBrandProfileId && campaign.brandProfileId !== params.actorBrandProfileId) {
+        throw new ForbiddenException('Campaign does not belong to this brand');
       }
-
-      if (finance.committedAmountMinor > 0n) {
-        throw new ConflictException('Campaign funds are reserved for individual collaborations');
-      }
-      if (campaign.status !== 'COMPLETED') throw new ConflictException('Complete the campaign before settling it');
-      const netFundedMinor = finance.fundedAmountMinor - finance.refundedAmountMinor;
-      if (netFundedMinor <= 0n) {
-        throw new ConflictException('No unrefunded campaign funds remain to settle');
-      }
-
-      const breakdown = this.feeEngine.calculate({
-        baseAmountMinor: netFundedMinor,
-        planId: finance.feePlanId ?? undefined,
-        currency: finance.currency,
+      const participants = await client.campaignParticipant.findMany({
+        where: { campaignId: campaign.id, status: 'PARTICIPANT_COMPLETED', agreedAmount: { gt: 0 }, allocationStatus: { not: 'RELEASED' } },
+        select: { id: true },
       });
-
-      const result = await this.ledger.postCampaignSettlement(
-        {
-          referenceId: params.campaignId,
-          campaignId: params.campaignId,
-          totalAmountMinor: netFundedMinor,
-          influencerPayableMinor: breakdown.influencerPayableMinor,
-          platformFeeMinor: breakdown.totalFeeMinor,
-          platformRevenueMinor: breakdown.platformNetRevenueMinor,
-          taxAmountMinor: breakdown.taxAmountMinor,
-          idempotencyKey: `campaign:${params.campaignId}:settlement:${netFundedMinor}`,
-          currency: finance.currency,
-        },
-        client,
-      );
-
-      await this.repository.upsertCampaignFinance(
-        params.campaignId,
-        {
-          influencerPayableMinor: breakdown.influencerPayableMinor,
-          platformFeeMinor: breakdown.totalFeeMinor,
-          taxAmountMinor: breakdown.taxAmountMinor,
-          feePlanId: breakdown.snapshot.feePlanId as string,
-          feeCalculationSnapshot: breakdown.snapshot as Prisma.InputJsonValue,
-        },
-        client,
-      );
-
-      this.logger.log(
-        `Settled campaign ${params.campaignId}: payable=${breakdown.influencerPayableMinor} fee=${breakdown.totalFeeMinor}`,
-      );
-
-      return { campaignId: params.campaignId, ...result, breakdown: breakdown.snapshot };
+      let creditedCount = 0;
+      for (const participant of participants) {
+        const result = await this.settlement.creditCompletedCollaboration(client, participant.id, undefined, true);
+        if (result.credited) creditedCount++;
+      }
+      return { campaignId: campaign.id, creditedCount };
     });
   }
 
@@ -306,27 +199,31 @@ export class CampaignFinanceService {
     amount: string | number;
   }) {
     return this.repository.runInTransaction(async (client) => {
-      await (this.repository as any).lockCampaignRow?.(params.campaignId, client);
+      await this.repository.lockCampaignRow(params.campaignId, client);
 
       const participant = await this.repository.findCampaignParticipant(
         params.campaignId,
         params.influencerProfileId,
         client,
       );
-      if (!participant || participant.status !== 'PARTICIPANT_COMPLETED') {
+      if (!participant || participant.status !== 'PARTICIPANT_COMPLETED' || participant.allocationStatus !== 'PENDING') {
         throw new ForbiddenException(
           'The collaboration must be completed before attributing a payable',
         );
       }
 
+      const deliverables = await client.participantDeliverable.findMany({ where: { participantId: participant.id } });
+      if (!deliverables.length || !deliverables.every(isDeliverableComplete)) {
+        throw new BadRequestException('All required deliverables must be approved or verified before crediting payment');
+      }
       const finance = await this.repository.findCampaignFinance(params.campaignId, client);
       if (!finance?.isFunded) {
         throw new ConflictException('Campaign has not been funded');
       }
 
       const amountMinor = BigInt(toMinor(params.amount, finance.currency));
-      if (amountMinor <= 0n) {
-        throw new BadRequestException('Payable amount must be positive');
+      if (amountMinor <= 0n || amountMinor !== BigInt(toMinor(participant.agreedAmount, finance.currency))) {
+        throw new BadRequestException('Payable amount must match the agreed creator fee');
       }
 
       const heldAtCampaign = await this.ledger.getBalance(
@@ -345,7 +242,7 @@ export class CampaignFinanceService {
         );
       }
 
-      return this.ledger.postPayableTransfer(
+      const transfer = await this.ledger.postPayableTransfer(
         {
           referenceId: `${params.campaignId}:${params.influencerProfileId}`,
           campaignId: params.campaignId,
@@ -356,6 +253,8 @@ export class CampaignFinanceService {
         },
         client,
       );
+      await client.campaignParticipant.update({ where: { id: participant.id }, data: { allocationStatus: 'RELEASED' } });
+      return transfer;
     });
   }
 

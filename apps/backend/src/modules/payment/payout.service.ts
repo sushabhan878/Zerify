@@ -446,6 +446,7 @@ export class PayoutService {
   private async onPayoutCompleted(payout: any, client: PrismaLike) {
     if (!payout.campaignId) return;
 
+    await this.repository.lockCampaignRow(payout.campaignId, client);
     const finance = await this.repository.findCampaignFinance(payout.campaignId, client);
     if (!finance) return;
 
@@ -453,11 +454,7 @@ export class PayoutService {
     const paidOutAmountMinor = finance.paidOutAmountMinor + paidGrossMinor;
     await this.repository.upsertCampaignFinance(
       payout.campaignId,
-      {
-        paidOutAmountMinor,
-        remainingAmountMinor:
-          finance.fundedAmountMinor - paidOutAmountMinor - finance.refundedAmountMinor,
-      },
+      { paidOutAmountMinor },
       client,
     );
   }

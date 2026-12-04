@@ -5,7 +5,7 @@ import { DeliverableEventsService } from './deliverable-events.service';
 // Exercise real workflow, access checks and audit/outbox production together;
 // only the database and message transport are replaced in this unit suite.
 describe('deliverable workflow', () => {
-  let d: any, tx: any, service: DeliverableWorkflowService, outbox: any;
+  let d: any, tx: any, service: DeliverableWorkflowService, outbox: any, settlement: any;
   beforeEach(() => {
     d = { id: 'd1', campaignId: 'campaign', participantId: 'p1', type: 'Instagram Reel', version: 0,
       status: 'IN_PROGRESS', requirements: {}, revisions: [],
@@ -29,7 +29,8 @@ describe('deliverable workflow', () => {
     };
     const prisma = { ...tx, $transaction: (fn: any) => fn(tx) };
     outbox = { enqueue: jest.fn(async () => ({})) };
-    service = new DeliverableWorkflowService(prisma as any, new DeliverableAccessService(prisma as any), new DeliverableEventsService(outbox));
+    settlement = { creditCompletedCollaboration: jest.fn() };
+    service = new DeliverableWorkflowService(prisma as any, new DeliverableAccessService(prisma as any), new DeliverableEventsService(outbox, settlement));
   });
   const submit = (overrides = {}) => ({ submissionType: 'FILE' as const, isFinal: true, expectedVersion: 0, confirmed: true, assetIds: ['asset'], ...overrides });
   it('runs submission → revision → new immutable version → approval → publication → verification → eligibility', async () => {
@@ -44,9 +45,11 @@ describe('deliverable workflow', () => {
     expect(tx.campaignParticipant.updateMany).not.toHaveBeenCalled();
     await service.publish('creator', 'd1', { publishedUrl: 'https://instagram.com/reel/post1?tracking=a', expectedVersion: 2 });
     expect(d.status).toBe('PUBLISHED'); expect(d.verificationStatus).toBe('MANUAL_REVIEW_REQUIRED');
+    expect(settlement.creditCompletedCollaboration).not.toHaveBeenCalled();
     expect(tx.campaignParticipant.updateMany).not.toHaveBeenCalled();
     await service.verify('brand', 'd1', 2);
     expect(d.status).toBe('VERIFIED');
+    expect(settlement.creditCompletedCollaboration).toHaveBeenCalledWith(tx, 'p1', 'brand');
     expect(tx.campaignParticipant.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.financialAuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'DELIVERABLES_COMPLETE_RELEASE_ELIGIBLE' }) }));
     expect(outbox.enqueue).toHaveBeenCalled();
