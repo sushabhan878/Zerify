@@ -31,6 +31,12 @@ describe('withdrawn campaign reapplication', () => {
     expect(prisma.socialAccount.findMany).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+  it('applies the latest application deadline after acquiring the campaign lock', async () => {
+    tx.campaign.findUniqueOrThrow.mockResolvedValue({ status: 'OPEN', applicationDeadline: new Date('2020-01-01') });
+    await expect(service.applyToCampaign('creator', 'campaign', { socialAccountId: 'social' }))
+      .rejects.toThrow('application deadline');
+    expect(tx.campaignApplication.update).not.toHaveBeenCalled();
+  });
   it('rechecks duplicates after acquiring the campaign lock', async () => {
     tx.campaignApplication.findUnique.mockResolvedValue({ id: 'same-application', status: 'APPLIED' });
     await expect(service.applyToCampaign('creator', 'campaign', { socialAccountId: 'social' } as any)).rejects.toThrow('already applied');

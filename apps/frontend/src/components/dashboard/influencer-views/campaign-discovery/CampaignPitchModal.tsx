@@ -18,7 +18,7 @@ import {
   Check,
   ChevronDown,
 } from 'lucide-react';
-import { CampaignItem } from './CampaignCard';
+import { CampaignItem, closedApplicationReason } from './CampaignCard';
 import { useToast } from '@/components/ui/Toast';
 import { useCurrency } from '@/context/CurrencyContext';
 
@@ -89,6 +89,7 @@ export default function CampaignPitchModal({
   if (!isOpen || !campaign || !mounted) return null;
 
   const isRupee = userCurrency === 'INR';
+  const unavailable = closedApplicationReason(campaign);
   const currencySymbol = symbol;
   const currencyLabel = `${symbol} ${userCurrency}`;
 
@@ -106,7 +107,7 @@ export default function CampaignPitchModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasSelectedAccount || isSubmitting) return;
+    if (!hasSelectedAccount || isSubmitting || unavailable) return;
     setIsSubmitting(true);
 
     try {
@@ -360,10 +361,10 @@ export default function CampaignPitchModal({
               </div>
             )}
 
-            {campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline' && (
+            {unavailable && (
               <div className="p-3 rounded-xl bg-amber-500/10 light:bg-amber-50 border border-amber-500/30 light:border-amber-200 text-amber-300 light:text-amber-800 text-xs flex items-center gap-2">
                 <Clock className="w-4 h-4 shrink-0 text-amber-400 light:text-amber-600" />
-                <span>The deadline for this campaign has closed ({campaign.deadline}). New applications are no longer accepted.</span>
+                <span>{unavailable}</span>
               </div>
             )}
 
@@ -371,7 +372,7 @@ export default function CampaignPitchModal({
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={!hasSelectedAccount || isSubmitting || (campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline')}
+                disabled={!hasSelectedAccount || isSubmitting || Boolean(unavailable)}
                 className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white keep-white text-xs sm:text-sm font-bold shadow-xl shadow-purple-950/50 flex items-center justify-center gap-2 transition-all disabled:opacity-50 hover:scale-[1.01] active:scale-[0.99]"
               >
                 {isSubmitting ? (
@@ -379,10 +380,10 @@ export default function CampaignPitchModal({
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Submitting Application...</span>
                   </>
-                ) : campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline' ? (
+                ) : unavailable ? (
                   <>
                     <Clock className="w-4 h-4" />
-                    <span>Application Deadline Passed</span>
+                    <span>Applications closed</span>
                   </>
                 ) : (
                   <>

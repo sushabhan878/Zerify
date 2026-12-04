@@ -3,9 +3,8 @@
 import { useReadRefresh } from '@/hooks/useReadRefresh';
 
 import { accountStorageKey } from '@/lib/query-cache';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { slugify } from '@/utils/dashboardRoutes';
 import CampaignSearchBar from './campaign-discovery/CampaignSearchBar';
 import CampaignQuickFilters, {
   CampaignQuickFilterState,
@@ -23,7 +22,7 @@ import LottieLoader from '@/components/ui/LottieLoader';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { CampaignService } from '@/services/campaign.service';
 import { ApplicationService } from '@/services/application.service';
-import { ALL_INDUSTRIES_GROUPED } from '@/constants/categories';
+import { campaignDiscoveryQuery } from './campaign-discovery/campaign-discovery-query';
 import { useCurrency } from '@/context/CurrencyContext';
 import { formatCurrency, getCurrencySymbol } from '@/utils/currency';
 
@@ -38,78 +37,6 @@ const INITIAL_FILTERS: CampaignAdvancedFilterState = {
   isVerifiedOnly: false,
   isEscrowOnly: false,
 };
-
-function parseBudgetNumeric(str: string): number {
-  if (!str) return 0;
-  const clean = str.replace(/,/g, '');
-  const match = clean.match(/[0-9]+/);
-  return match ? parseInt(match[0], 10) : 0;
-}
-
-function parseCampaignBounds(budgetStr?: string): [number, number] {
-  if (!budgetStr) return [0, Infinity];
-  const cleaned = budgetStr.replace(/,/g, '').trim();
-
-  if (cleaned.includes('+')) {
-    const match = cleaned.match(/\d+/);
-    const val = match ? Number(match[0]) : 0;
-    return [val, Infinity];
-  }
-
-  const nums = cleaned.match(/\d+/g)?.map(Number) || [];
-  if (nums.length === 0) return [0, Infinity];
-  if (nums.length === 1) {
-    if (cleaned.toLowerCase().includes('under') || cleaned.toLowerCase().includes('<')) {
-      return [0, nums[0]];
-    }
-    return [nums[0], nums[0]];
-  }
-
-  return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
-}
-
-function matchesCampaignBudget(payoutStr: string, filterRange: string): boolean {
-  if (!filterRange || filterRange === 'Any Budget') return true;
-  if (!payoutStr) return true;
-
-  const [campMin, campMax] = parseCampaignBounds(payoutStr);
-  const campMid = (campMin + (campMax === Infinity ? campMin : campMax)) / 2;
-
-  switch (filterRange) {
-    // USD
-    case 'Under $500':
-      return campMin < 500 || campMax <= 500 || campMid <= 500;
-    case '$500 - $1K':
-      return (campMin >= 400 && campMax <= 1200) || (campMid >= 500 && campMid <= 1000);
-    case '$1K - $3K':
-      return (campMin >= 900 && campMax <= 3500) || (campMid >= 1000 && campMid <= 3000);
-    case '$3K - $5K':
-      return (campMin >= 2500 && campMax <= 5500) || (campMid >= 3000 && campMid <= 5000);
-    case '$5K - $10K':
-      return (campMin >= 4500 && campMax <= 11000) || (campMid >= 5000 && campMid <= 10000);
-    case '$10K - $25K':
-      return (campMin >= 9000 && campMax <= 26000) || (campMid >= 10000 && campMid <= 25000);
-    case '$25K+':
-      return campMax >= 25000 || campMin >= 25000;
-
-    // INR
-    case 'Under ₹50,000':
-      return campMin < 50000 || campMax <= 50000 || campMid <= 50000;
-    case '₹50,000 - ₹2,00,000':
-      return (campMin >= 40000 && campMax <= 250000) || (campMid >= 50000 && campMid <= 200000);
-    case '₹2,00,000 - ₹5,00,000':
-      return (campMin >= 180000 && campMax <= 600000) || (campMid >= 200000 && campMid <= 500000);
-    case '₹5,00,000 - ₹10,00,000':
-      return (campMin >= 450000 && campMax <= 1200000) || (campMid >= 500000 && campMid <= 1000000);
-    case '₹10,00,000 - ₹25,00,000':
-      return (campMin >= 900000 && campMax <= 3000000) || (campMid >= 1000000 && campMid <= 2500000);
-    case '₹25,00,000+':
-      return campMax >= 2500000 || campMin >= 2500000;
-
-    default:
-      return true;
-  }
-}
 
 function normalizePlatform(p: string): 'Instagram' | 'YouTube' | 'TikTok' | 'LinkedIn' | 'Twitter' {
   const upper = (p || '').toUpperCase();
@@ -232,8 +159,9 @@ export function mapDbCampaignToItem(c: any, userCurrency = 'INR'): CampaignItem 
     matchScore: c.matchScore || 95,
     audienceMatchScore: Math.min(99, (c.matchScore || 95) + 2),
     nicheMatchScore: Math.max(85, (c.matchScore || 95) - 1),
-    isVerifiedBrand: true,
-    isEscrowGuaranteed: true,
+    applicationAvailability: c.applicationAvailability,
+    isVerifiedBrand: c.isVerifiedBrand === true,
+    isEscrowFunded: c.isEscrowFunded === true,
     requirements: requirementsList,
     dos: Array.isArray(guidelines.dos) && guidelines.dos.length > 0
       ? guidelines.dos
@@ -259,7 +187,7 @@ export default function CampaignDiscoverySection() {
     campaignType: 'All Types',
   });
   const [advancedFilters, setAdvancedFilters] = useState<CampaignAdvancedFilterState>(INITIAL_FILTERS);
-  const [sortBy, setSortBy] = useState<string>('matchScore');
+  const [sortBy, setSortBy] = useState<string>('newest');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
@@ -270,7 +198,9 @@ export default function CampaignDiscoverySection() {
   const [selectedCampaignForDetail, setSelectedCampaignForDetail] = useState<CampaignItem | null>(null);
   const [selectedCampaignForPitch, setSelectedCampaignForPitch] = useState<CampaignItem | null>(null);
   const [campaignsList, setCampaignsList] = useState<CampaignItem[]>([]);
-  const [appliedCampaignsMap, setAppliedCampaignsMap] = useState<Record<string, string>>({});
+  const [totalCampaigns, setTotalCampaigns] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestId = useRef(0);
 
   // Saved campaigns state with local storage persistence
   const [savedCampaignIds, setSavedCampaignIds] = useState<Set<string>>(() => {
@@ -299,68 +229,70 @@ export default function CampaignDiscoverySection() {
     });
   }, []);
 
-  // Fetch live campaigns and creator's active applications from backend API
   const fetchCampaigns = useCallback(async (showRefreshingSpinner = false) => {
-    if (showRefreshingSpinner) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
+    const request = ++requestId.current;
+    setLoadFailed(false);
+    if (showRefreshingSpinner) setIsRefreshing(true);
+    else setIsLoading(true);
 
     try {
-      const [resResult, myAppsResult] = await Promise.allSettled([
+      if (showSavedOnly && savedCampaignIds.size === 0) {
+        setCampaignsList([]);
+        setTotalCampaigns(0);
+        return;
+      }
+
+      const [result, applications] = await Promise.allSettled([
         CampaignService.discoverCampaigns({
-          limit: 100,
-          search: searchQuery.trim() || undefined,
-          category: quickFilters.category !== 'All' ? quickFilters.category : undefined,
-          platform: quickFilters.platform !== 'All Platforms' ? quickFilters.platform : undefined,
+          ...campaignDiscoveryQuery(quickFilters, advancedFilters, searchQuery, sortBy, userCurrency),
+          page: currentPage,
+          limit: pageSize,
+          ids: showSavedOnly ? Array.from(savedCampaignIds) : undefined,
         }),
         ApplicationService.getMyApplications(),
       ]);
+      if (request !== requestId.current) return;
+      if (result.status === 'rejected') throw result.reason;
 
-      const myAppsMap: Record<string, string> = {};
-      if (myAppsResult.status === 'fulfilled' && Array.isArray(myAppsResult.value)) {
-        myAppsResult.value.forEach((app: any) => {
-          if (app.campaignId) {
-            myAppsMap[app.campaignId] = app.status || 'APPLIED';
-          }
-        });
+      const statuses = new Map(
+        (applications.status === 'fulfilled' ? applications.value : [])
+          .filter((application) => application.status !== 'WITHDRAWN')
+          .map((application) => [application.campaignId, application.status]),
+      );
+      setTotalCampaigns(result.value.pagination.total);
+      const lastPage = Math.max(1, result.value.pagination.totalPages);
+      if (currentPage > lastPage) {
+        setCurrentPage(lastPage);
+        return;
       }
-
-      setAppliedCampaignsMap((prev) => ({ ...prev, ...myAppsMap }));
-
-      if (resResult.status === 'fulfilled' && resResult.value?.campaigns && Array.isArray(resResult.value.campaigns)) {
-        const formatted: CampaignItem[] = resResult.value.campaigns.map((c: any) => {
-          const item = mapDbCampaignToItem(c, userCurrency);
-          if (myAppsMap[c.id]) {
-            item.isApplied = true;
-            item.applicationStatus = myAppsMap[c.id];
-          }
-          return item;
-        });
-        setCampaignsList(formatted);
-      } else {
-        setCampaignsList([]);
-      }
-    } catch (err) {
-      console.error('Failed to fetch discovery campaigns from DB:', err);
+      setCampaignsList(result.value.campaigns.map((campaign) => {
+        const item = mapDbCampaignToItem(campaign, userCurrency);
+        const status = statuses.get(item.id);
+        return status ? { ...item, isApplied: true, applicationStatus: status } : item;
+      }));
+    } catch {
+      if (request !== requestId.current) return;
+      setLoadFailed(true);
       setCampaignsList([]);
+      setTotalCampaigns(0);
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (request === requestId.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
-  }, [searchQuery, quickFilters, userCurrency]);
+  }, [searchQuery, quickFilters, advancedFilters, userCurrency, currentPage, pageSize, sortBy, showSavedOnly, savedCampaignIds]);
 
   useReadRefresh('campaigns', () => fetchCampaigns());
 
   useEffect(() => {
-    fetchCampaigns();
+    void fetchCampaigns();
+    return () => { requestId.current += 1; };
   }, [fetchCampaigns]);
 
   const handlePitchSuccess = (campaignId?: string) => {
     const id = campaignId || selectedCampaignForPitch?.id;
     if (id) {
-      setAppliedCampaignsMap((prev) => ({ ...prev, [id]: 'APPLIED' }));
       setCampaignsList((prev) =>
         prev.map((c) =>
           c.id === id ? { ...c, isApplied: true, applicationStatus: 'APPLIED' } : c
@@ -407,123 +339,7 @@ export default function CampaignDiscoverySection() {
     setCurrentPage(1);
   };
 
-  // Filter Pipeline for live DB campaigns
-  const filteredCampaigns = useMemo(() => {
-    return campaignsList.filter((c: CampaignItem) => {
-      // 0. Saved Only Filter
-      if (showSavedOnly && !savedCampaignIds.has(c.id)) {
-        return false;
-      }
-
-      // 1. Search Query Client Filtering
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesTitle = c.title.toLowerCase().includes(q);
-        const matchesBrand = c.brandName.toLowerCase().includes(q);
-        const matchesCat = c.category.toLowerCase().includes(q);
-        const matchesIndustry = c.industry.toLowerCase().includes(q);
-        const matchesDel = c.deliverables.some((d: string) => d.toLowerCase().includes(q));
-        if (!matchesTitle && !matchesBrand && !matchesCat && !matchesIndustry && !matchesDel) return false;
-      }
-
-      // 2. Category / Objective
-      if (quickFilters.category !== 'All') {
-        const catLower = quickFilters.category.toLowerCase().trim();
-        const group = ALL_INDUSTRIES_GROUPED.find(
-          (g) => g.category.toLowerCase().trim() === catLower || g.slug === catLower
-        );
-        const subItems = group ? group.items.map((i) => i.toLowerCase().trim()) : [];
-
-        const campCatLower = (c.category || '').toLowerCase().trim();
-        const campIndLower = (c.industry || '').toLowerCase().trim();
-
-        const matchesDirect =
-          campCatLower.includes(catLower) ||
-          catLower.includes(campCatLower) ||
-          campIndLower.includes(catLower) ||
-          catLower.includes(campIndLower);
-
-        const matchesGroup = subItems.some(
-          (sub) =>
-            campCatLower.includes(sub) ||
-            sub.includes(campCatLower) ||
-            campIndLower.includes(sub) ||
-            sub.includes(campIndLower)
-        );
-
-        if (!matchesDirect && !matchesGroup) return false;
-      }
-
-      // 3. Deliverable / Campaign Type
-      if (quickFilters.campaignType !== 'All Types' && quickFilters.campaignType !== 'All') {
-        const hasDel = c.deliverables.some((d: string) =>
-          d.toLowerCase().includes(quickFilters.campaignType.toLowerCase())
-        );
-        if (!hasDel) return false;
-      }
-
-      // 4. Platform Filter
-      if (quickFilters.platform !== 'All Platforms' && quickFilters.platform !== 'All') {
-        const targetP = quickFilters.platform.toLowerCase().trim();
-        const hasPlatform = c.targetPlatforms.some((p: string) => {
-          const pLower = p.toLowerCase().trim();
-          return (
-            pLower === targetP ||
-            (targetP.includes('insta') && pLower.includes('insta')) ||
-            (targetP.includes('you') && pLower.includes('you')) ||
-            (targetP.includes('tik') && pLower.includes('tik')) ||
-            (targetP.includes('link') && pLower.includes('link')) ||
-            ((targetP.includes('twit') || targetP === 'x') && (pLower.includes('twit') || pLower === 'x'))
-          );
-        });
-        if (!hasPlatform) return false;
-      }
-
-      // 5. Budget Range Filter
-      if (quickFilters.budgetRange !== 'Any Budget') {
-        const matches = matchesCampaignBudget(c.payoutAmount, quickFilters.budgetRange);
-        if (!matches) return false;
-      }
-
-      // 6. Minimum Match Score
-      if (quickFilters.minMatchScore > 0 && c.matchScore < quickFilters.minMatchScore) {
-        return false;
-      }
-
-      // 7. Verified Brand
-      if (advancedFilters.isVerifiedOnly && !c.isVerifiedBrand) return false;
-
-      // 8. Escrow Only
-      if (advancedFilters.isEscrowOnly && !c.isEscrowGuaranteed) return false;
-
-      return true;
-    });
-  }, [campaignsList, searchQuery, quickFilters, advancedFilters, showSavedOnly, savedCampaignIds]);
-
-  // Sort Pipeline
-  const sortedCampaigns = useMemo(() => {
-    const list = [...filteredCampaigns];
-    switch (sortBy) {
-      case 'highestBudget':
-        return list.sort((a, b) => parseBudgetNumeric(b.payoutAmount) - parseBudgetNumeric(a.payoutAmount));
-      case 'lowestBudget':
-        return list.sort((a, b) => parseBudgetNumeric(a.payoutAmount) - parseBudgetNumeric(b.payoutAmount));
-      case 'newest':
-        return list.sort((a, b) => b.daysRemaining - a.daysRemaining);
-      case 'endingSoon':
-        return list.sort((a, b) => a.daysRemaining - b.daysRemaining);
-      case 'matchScore':
-      default:
-        return list.sort((a, b) => b.matchScore - a.matchScore);
-    }
-  }, [filteredCampaigns, sortBy]);
-
-  // Pagination Slice
-  const totalPages = Math.ceil(sortedCampaigns.length / pageSize) || 1;
-  const paginatedCampaigns = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return sortedCampaigns.slice(start, start + pageSize);
-  }, [sortedCampaigns, currentPage, pageSize]);
+  const totalPages = Math.max(1, Math.ceil(totalCampaigns / pageSize));
 
   // Active Filter Chips
   const activeChips = useMemo(() => {
@@ -550,12 +366,13 @@ export default function CampaignDiscoverySection() {
       chips.push({ key: 'isVerifiedOnly', label: 'Verified Brands Only' });
     }
     if (advancedFilters.isEscrowOnly) {
-      chips.push({ key: 'isEscrowOnly', label: 'Escrow Protected Only' });
+      chips.push({ key: 'isEscrowOnly', label: 'Funded campaigns only' });
     }
     return chips;
   }, [quickFilters, advancedFilters, showSavedOnly]);
 
   const handleRemoveChip = (key: string) => {
+    setCurrentPage(1);
     if (key === 'showSavedOnly') setShowSavedOnly(false);
     if (key === 'category') handleQuickFilterChange('category', 'All');
     if (key === 'budgetRange') handleQuickFilterChange('budgetRange', 'Any Budget');
@@ -631,9 +448,9 @@ export default function CampaignDiscoverySection() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div className="flex items-center gap-3">
           <CampaignSortAndControls
-            count={filteredCampaigns.length}
+            count={totalCampaigns}
             sortBy={sortBy}
-            onSortChange={setSortBy}
+            onSortChange={(value) => { setSortBy(value); setCurrentPage(1); }}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
           />
@@ -655,7 +472,14 @@ export default function CampaignDiscoverySection() {
         <div className="p-16 flex flex-col items-center justify-center min-h-[380px]">
           <LottieLoader size={200} message="Discovering live campaigns from verified brands..." />
         </div>
-      ) : paginatedCampaigns.length === 0 ? (
+      ) : loadFailed ? (
+        <div role="alert" className="space-y-3 rounded-2xl border border-white/10 p-6 text-center">
+          <p>Campaigns could not be loaded.</p>
+          <button type="button" onClick={() => void fetchCampaigns(true)} className="rounded-lg bg-purple-700 px-4 py-2 text-white hover:bg-purple-600">
+            Retry
+          </button>
+        </div>
+      ) : campaignsList.length === 0 ? (
         <div className="p-12 rounded-3xl bg-slate-950/60 border border-purple-500/20 text-center space-y-4 flex flex-col items-center justify-center min-h-[340px] backdrop-blur-2xl shadow-xl shadow-purple-950/20">
           <div className="w-14 h-14 rounded-2xl bg-purple-600/15 border border-purple-500/30 flex items-center justify-center text-purple-300 shadow-inner">
             <AlertCircle className="w-7 h-7" />
@@ -667,9 +491,7 @@ export default function CampaignDiscoverySection() {
             <p className="text-xs text-slate-400 leading-relaxed">
               {showSavedOnly
                 ? "You haven't saved any campaigns yet or none matched your active filters. Click the bookmark icon on any campaign card to save it for quick access!"
-                : campaignsList.length === 0
-                ? 'No open campaign briefs are currently published by brands in the database. When brands publish campaigns, they will appear here instantly in real-time!'
-                : 'No active sponsorship briefs matched your current search filters.'}
+                : 'No campaigns matched your search and filters.'}
             </p>
           </div>
           <div className="flex items-center gap-2.5 pt-1">
@@ -710,14 +532,14 @@ export default function CampaignDiscoverySection() {
               : 'space-y-8 pt-5'
           }
         >
-          {paginatedCampaigns.map((camp) => (
+          {campaignsList.map((camp) => (
             <CampaignCard
               key={camp.id}
               campaign={camp}
               isSaved={savedCampaignIds.has(camp.id)}
               onToggleSave={handleToggleSaveCampaign}
               onViewBrief={(item) => {
-                router.push(`/dashboard/campaign-discovery/${slugify(item.title) || item.id}`);
+                router.push(`/dashboard/campaign-discovery/${item.id}`);
               }}
               onApply={(item) => setSelectedCampaignForPitch(item)}
             />
@@ -726,11 +548,11 @@ export default function CampaignDiscoverySection() {
       )}
 
       {/* 6. Pagination */}
-      {!isLoading && paginatedCampaigns.length > 0 && (
+      {!isLoading && campaignsList.length > 0 && (
         <CampaignPagination
           currentPage={currentPage}
           totalPages={totalPages}
-          totalItems={filteredCampaigns.length}
+          totalItems={totalCampaigns}
           pageSize={pageSize}
           onPageChange={(p) => {
             setCurrentPage(p);

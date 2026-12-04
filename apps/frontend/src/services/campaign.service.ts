@@ -145,7 +145,7 @@ export const CampaignService = {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, val]) => {
       if (val !== undefined && val !== null && val !== '') {
-        query.append(key, String(val));
+        query.append(key, Array.isArray(val) ? val.join('|') : String(val));
       }
     });
     return apiRequest(`/campaigns/discover?${query.toString()}`);

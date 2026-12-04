@@ -34,6 +34,12 @@ export const INBOUND_APPLICATIONS_WHERE = {
   ],
 };
 
+export const verifiedBrandBilling = {
+  where: { gstRegistrations: { some: { internalVerificationStatus: 'VERIFIED' as const } } },
+  select: { id: true },
+  take: 1,
+};
+
 @Injectable()
 export class CampaignRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -59,8 +65,10 @@ export class CampaignRepository {
       include: {
         product: true,
         requirement: true,
+        finance: { select: { isFunded: true } },
         brandProfile: {
           include: {
+            billingProfiles: verifiedBrandBilling,
             user: {
               select: { id: true, name: true, email: true },
             },
@@ -209,7 +217,7 @@ export class CampaignRepository {
   // ----------------------------------------------------
   async discoverCampaigns(params: {
     where: Prisma.CampaignWhereInput;
-    orderBy: Prisma.CampaignOrderByWithRelationInput;
+    orderBy: Prisma.CampaignOrderByWithRelationInput | Prisma.CampaignOrderByWithRelationInput[];
     skip: number;
     take: number;
   }) {
@@ -228,10 +236,12 @@ export class CampaignRepository {
               industry: true,
               location: true,
               completionPercentage: true,
+              billingProfiles: verifiedBrandBilling,
             },
           },
           product: true,
           requirement: true,
+          finance: { select: { isFunded: true } },
           deliverables: true,
           _count: {
             select: {
