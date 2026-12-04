@@ -3,7 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { X, ShieldCheck } from 'lucide-react';
+import { X } from 'lucide-react';
 import { DealItem } from './deal-types';
 import { useCurrency } from '@/context/CurrencyContext';
 import { normalizeCurrency } from '@/utils/currency';
@@ -11,10 +11,10 @@ import { normalizeCurrency } from '@/utils/currency';
 interface DealDetailModalProps {
   deal: DealItem | null;
   onClose: () => void;
-  onApproveRelease?: (deal: DealItem) => void;
+  onManageDeliverables?: (deal: DealItem) => void;
 }
 
-export default function DealDetailModal({ deal, onClose, onApproveRelease }: DealDetailModalProps) {
+export default function DealDetailModal({ deal, onClose, onManageDeliverables }: DealDetailModalProps) {
   const { currency, format, convert } = useCurrency();
   if (!deal) return null;
 
@@ -47,7 +47,7 @@ export default function DealDetailModal({ deal, onClose, onApproveRelease }: Dea
               <span className="text-xs text-slate-400">•</span>
               <span className="text-xs font-bold text-slate-300 light:text-slate-600">{deal.campaignTitle}</span>
             </div>
-            <h2 className="text-xl font-black text-white light:text-slate-900 mt-1">Contract & Escrow Details</h2>
+            <h2 className="text-xl font-black text-white light:text-slate-900 mt-1">Collaboration details</h2>
           </div>
           <button
             onClick={onClose}
@@ -70,10 +70,6 @@ export default function DealDetailModal({ deal, onClose, onApproveRelease }: Dea
             <div className="flex items-baseline gap-2 flex-wrap">
               <h4 className="text-xl font-black text-emerald-400 light:text-emerald-600">{format(convertedAmount)}</h4>
             </div>
-            <p className="text-xs text-slate-400 light:text-slate-500 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 light:text-emerald-600" />
-              <span>{deal.escrowStatus === 'SECURED' ? 'Protected in Escrow' : deal.escrowStatus}</span>
-            </p>
           </div>
         </div>
 
@@ -136,15 +132,15 @@ export default function DealDetailModal({ deal, onClose, onApproveRelease }: Dea
           >
             Close
           </button>
-          {deal.status === 'ACTIVE' && onApproveRelease && (
+          {deal.status === 'ACTIVE' && onManageDeliverables && (
             <button
               onClick={() => {
-                onApproveRelease(deal);
+                onManageDeliverables(deal);
                 onClose();
               }}
               className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white keep-white transition-all shadow-md shadow-emerald-950/40 cursor-pointer"
             >
-              <span className="keep-white text-white">Approve & Release Payment</span>
+              <span className="keep-white text-white">Manage deliverables</span>
             </button>
           )}
         </div>

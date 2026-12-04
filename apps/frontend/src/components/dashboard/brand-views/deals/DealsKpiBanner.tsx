@@ -16,7 +16,7 @@ export default function DealsKpiBanner({ deals }: DealsKpiBannerProps) {
   const completedDeals = deals.filter((d) => d.status === 'COMPLETED');
   const cancelledDeals = deals.filter((d) => d.status === 'CANCELLED');
 
-  const activeEscrowAmount = activeDeals.reduce(
+  const activeContractAmount = activeDeals.reduce(
     (sum, d) => sum + (convert ? convert(d.agreedAmount, d.agreedCurrency) : d.agreedAmount),
     0
   );
@@ -33,7 +33,7 @@ export default function DealsKpiBanner({ deals }: DealsKpiBannerProps) {
     {
       label: 'Total Deals Placed',
       val: String(deals.length),
-      subtext: `${format(totalVolume)} Lifetime Volume`,
+      subtext: `${format(totalVolume)} in agreed fees`,
       icon: FileText,
       color: 'text-purple-400 light:text-purple-600',
       bg: 'bg-purple-500/10 border-purple-500/20 light:bg-purple-50 light:border-purple-200',
@@ -41,7 +41,7 @@ export default function DealsKpiBanner({ deals }: DealsKpiBannerProps) {
     {
       label: 'Active Contracts',
       val: String(activeDeals.length),
-      subtext: `${format(activeEscrowAmount)} Secured in Escrow`,
+      subtext: `${format(activeContractAmount)} in agreed fees`,
       icon: ShieldCheck,
       color: 'text-indigo-400 light:text-indigo-600',
       bg: 'bg-indigo-500/10 border-indigo-500/20 light:bg-indigo-50 light:border-indigo-200',
@@ -49,15 +49,14 @@ export default function DealsKpiBanner({ deals }: DealsKpiBannerProps) {
     {
       label: 'Completed & Delivered',
       val: String(completedDeals.length),
-      subtext: `${format(completedAmount)} Paid to Creators`,
+      subtext: `${format(completedAmount)} in agreed fees`,
       icon: CheckCircle2,
       color: 'text-emerald-400 light:text-emerald-600',
       bg: 'bg-emerald-500/10 border-emerald-500/20 light:bg-emerald-50 light:border-emerald-200',
     },
     {
-      label: 'Cancelled / Refunded',
+      label: 'Cancelled deals',
       val: String(cancelledDeals.length),
-      subtext: '100% Escrow Protected',
       icon: AlertCircle,
       color: 'text-rose-400 light:text-rose-600',
       bg: 'bg-rose-500/10 border-rose-500/20 light:bg-rose-50 light:border-rose-200',
