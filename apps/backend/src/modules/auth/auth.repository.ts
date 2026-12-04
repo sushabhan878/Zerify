@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { UserRole, SocialPlatform, SocialAccountStatus } from '@prisma/client';
+import { Prisma, UserRole, SocialPlatform, SocialAccountStatus } from '@prisma/client';
 import { RegisterBrandDto } from './dto/register-brand.dto';
 import { RegisterInfluencerDto } from './dto/register-influencer.dto';
 
@@ -26,6 +26,18 @@ export class AuthRepository {
         influencer: true,
       },
     });
+  }
+
+  findPasswordAccount(where: Prisma.UserWhereUniqueInput) {
+    return this.prisma.user.findUnique({ where, select: { id: true, email: true, password: true } });
+  }
+
+  async replacePassword(id: string, currentPasswordHash: string, newPasswordHash: string) {
+    const result = await this.prisma.user.updateMany({
+      where: { id, password: currentPasswordHash },
+      data: { password: newPasswordHash },
+    });
+    return result.count === 1;
   }
 
   async upsertEmailVerification(email: string, code: string, expiresAt: Date) {
