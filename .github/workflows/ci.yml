@@ -42,14 +42,47 @@ jobs:
       - run: npm run prisma:generate --workspace=@zerify/backend
       - run: npm run "${{ matrix.task }}"
 
+  migrations:
+    name: Replay PostgreSQL migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: zerify_ci
+          POSTGRES_PASSWORD: zerify_ci
+          POSTGRES_DB: zerify_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zerify_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://zerify_ci:zerify_ci@127.0.0.1:5432/zerify_ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm install --global npm@11.17.0
+      - run: npm ci
+      - run: npm exec --workspace=@zerify/backend -- prisma migrate deploy
+      - run: npm exec --workspace=@zerify/backend -- prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+
   gate:
     name: Zerify CI Gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: verify
+    needs: [verify, migrations]
     if: ${{ always() }}
     env:
       VERIFY_RESULT: ${{ needs.verify.result }}
     steps:
       - name: Require all verification jobs to pass
-        run: test "$VERIFY_RESULT" = success
+        run: test "$VERIFY_RESULT" = success && test "$MIGRATIONS_RESULT" = success
