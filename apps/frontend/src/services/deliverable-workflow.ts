@@ -7,6 +7,7 @@ export interface DeliverableRequirements {
   maxFileSizeMb?: number;
   allowedMimeTypes?: string[];
   publicationDeadline?: string;
+  revisionLimit?: number;
   mandatoryHashtags?: string[];
   mandatoryMentions?: string[];
   requiredCta?: string;

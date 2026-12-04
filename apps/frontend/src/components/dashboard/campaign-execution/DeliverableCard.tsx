@@ -93,7 +93,7 @@ export default function DeliverableCard({ deliverable: d, disabled, onSubmit, on
 
       {isComplete(d) && (
         <p className="text-sm text-emerald-300 relative z-10">
-          Deliverable complete. Payment is managed securely by Smart Escrow.
+          Deliverable complete.
         </p>
       )}
 

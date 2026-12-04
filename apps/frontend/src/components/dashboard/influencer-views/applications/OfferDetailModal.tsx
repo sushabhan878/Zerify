@@ -39,9 +39,8 @@ export default function OfferDetailModal({
   const app = offer.application || {};
   const campaign = app.campaign || {};
   const brand = campaign.brandProfile || {};
-  const deliverables = campaign.deliverables || [];
-
   const terms = (offer.termsSnapshot as Record<string, any>) || {};
+  const deliverables = Array.isArray(terms.deliverables) ? terms.deliverables : [];
   const isCounter = Boolean(terms.isCounterOffer);
   const counterBy = terms.counterBy || (isCounter ? 'INFLUENCER' : null);
   const isInfluencerCounter = isCounter && counterBy === 'INFLUENCER';
@@ -93,7 +92,7 @@ export default function OfferDetailModal({
                 ? 'Brand Counter Offer'
                 : 'Offer Contract Scope'}
             </span>
-            <h3 className="text-base font-black text-white light:text-slate-900">{campaign.title}</h3>
+            <h3 className="text-base font-black text-white light:text-slate-900">{terms.campaignTitle || campaign.title}</h3>
           </div>
           <button
             onClick={onClose}
@@ -134,6 +133,7 @@ export default function OfferDetailModal({
               Deliverables Required
             </h4>
             <div className="space-y-2">
+              {deliverables.length === 0 && <p className="text-slate-400">No deliverables are listed on this offer.</p>}
               {deliverables.map((d: any, idx: number) => (
                 <div key={idx} className="p-3 rounded-xl bg-slate-950/60 light:bg-slate-50 border border-white/5 light:border-slate-200 space-y-1">
                   <div className="flex justify-between items-center">
@@ -141,7 +141,7 @@ export default function OfferDetailModal({
                       <Video className="w-3.5 h-3.5 text-purple-400 light:text-purple-600" />
                       {d.quantity}x {d.type}
                     </span>
-                    <span className="text-[10px] text-slate-400 light:text-slate-500">{d.revisionLimit || 2} revisions included</span>
+                    <span className="text-[10px] text-slate-400 light:text-slate-500">{d.revisionLimit ?? 2} revisions included</span>
                   </div>
                   {d.requiredCta && (
                     <p className="text-[10px] text-slate-400 light:text-slate-600">

@@ -10,10 +10,22 @@ import { CampaignRepository } from './campaign.repository';
 import { CreateOfferDto } from './dto/create-offer.dto';
 import { InviteCreatorDto } from './dto/invite-creator.dto';
 import { CounterOfferDto } from './dto/counter-offer.dto';
-import { OfferStatus, ApplicationStatus, CampaignStatus, Prisma } from '@prisma/client';
+import { OfferStatus, ApplicationStatus, CampaignStatus, CampaignDeliverable, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { ConversationService } from '../messaging/conversation.service';
 import { MessageService } from '../messaging/message.service';
+
+type OfferedDeliverable = Omit<CampaignDeliverable, 'dueDate' | 'publicationDeadline'> & {
+  dueDate?: string | null;
+  publicationDeadline?: string | null;
+};
+
+function snapshotDeliverables(deliverables: CampaignDeliverable[], endDate?: Date | null) {
+  return deliverables.map((item) => ({
+    ...item,
+    dueDate: (item.dueDate ?? endDate)?.toISOString() ?? null,
+  }));
+}
 
 @Injectable()
 export class OfferService {
@@ -70,7 +82,10 @@ export class OfferService {
     const termsSnapshot = {
       campaignTitle: application.campaign.title,
       platforms: application.campaign.platforms,
-      deliverables: application.campaign.deliverables,
+      deliverables: snapshotDeliverables(
+        application.campaign.deliverables,
+        dto.endDate ? new Date(dto.endDate) : application.campaign.endDate,
+      ),
       budgetPaymentModel: dto.compensationPaymentModel || 'FIXED',
       compensationAmount: dto.compensationAmount,
       currency: dto.compensationCurrency || 'USD',
@@ -124,7 +139,7 @@ export class OfferService {
     return offer;
   }
 
-  async acceptOffer(userId: string, offerId: string) {
+  async acceptOffer(userId: string, offerId: string, expectedUpdatedAt?: string) {
     const offer = await this.repository.findOfferById(offerId);
     if (!offer) {
       throw new NotFoundException('Offer not found');
@@ -158,19 +173,27 @@ export class OfferService {
       throw new BadRequestException('This offer has expired');
     }
 
-    // Convert template deliverables to participant deliverables
-    const templateDeliverables = (offer.application.campaign.deliverables || []).map((d) => ({
+    if (expectedUpdatedAt && new Date(expectedUpdatedAt).getTime() !== offer.updatedAt.getTime()) {
+      throw new ConflictException('The offer terms have changed. Refresh before accepting.');
+    }
+
+    if (!Array.isArray(snapshot.deliverables)) {
+      throw new ConflictException('This offer has no saved deliverable terms. Ask the brand to send an updated offer.');
+    }
+
+    const templateDeliverables = (snapshot.deliverables as OfferedDeliverable[]).map((d) => ({
       platform: d.platform || undefined,
       type: d.type,
       title: d.title || undefined,
       description: d.description || undefined,
       quantity: d.quantity,
-      dueDate: d.dueDate || offer.endDate || offer.application.campaign.endDate || undefined,
+      dueDate: d.dueDate ? new Date(d.dueDate) : offer.endDate ?? undefined,
       requirements: {
         requiresPreApproval: d.requiresPreApproval,
         requiresPublication: d.requiresPublication,
         allowLateSubmission: d.allowLateSubmission,
-        publicationDeadline: d.publicationDeadline?.toISOString(),
+        publicationDeadline: d.publicationDeadline ?? undefined,
+        revisionLimit: d.revisionLimit ?? 2,
         maxFileSizeMb: d.maxFileSizeMb,
         allowedMimeTypes: d.allowedMimeTypes,
         mandatoryHashtags: d.mandatoryHashtags,
@@ -181,13 +204,13 @@ export class OfferService {
     }));
 
     const finalAgreedAmount =
-      isBrandAcceptingCreatorCounter && (offer.termsSnapshot as any)?.counterRate
-        ? Number((offer.termsSnapshot as any).counterRate)
+      isBrandAcceptingCreatorCounter && snapshot.counterRate != null
+        ? Number(snapshot.counterRate)
         : offer.compensationAmount;
 
     const finalAgreedCurrency =
-      isBrandAcceptingCreatorCounter && (offer.termsSnapshot as any)?.counterCurrency
-        ? (offer.termsSnapshot as any).counterCurrency
+      isBrandAcceptingCreatorCounter && snapshot.counterCurrency
+        ? snapshot.counterCurrency
         : offer.compensationCurrency;
 
     const participant = await this.repository.acceptOfferAndCreateParticipant({
@@ -692,7 +715,7 @@ export class OfferService {
     const termsSnapshot = {
       campaignTitle: campaign.title,
       platforms: campaign.platforms,
-      deliverables: campaign.deliverables,
+      deliverables: snapshotDeliverables(campaign.deliverables, dto.endDate ? new Date(dto.endDate) : campaign.endDate),
       budgetPaymentModel: dto.compensationPaymentModel || 'FIXED',
       compensationAmount: dto.compensationAmount,
       currency: dto.compensationCurrency || 'USD',
