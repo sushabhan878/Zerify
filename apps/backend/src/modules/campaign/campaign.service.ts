@@ -1,3 +1,4 @@
+import { campaignApplicationAvailability } from './campaign-application-availability';
 import {
   Injectable,
   NotFoundException,
@@ -235,9 +236,12 @@ export class CampaignService {
     if (!['OPEN', 'FILLING', 'ACTIVE', 'COMPLETED', 'PAUSED'].includes(campaign.status) && !ownParticipation.length) {
       throw new NotFoundException('Campaign not found');
     }
-    const { brandProfile, applications, participants, ...publicCampaign } = campaign;
+    const { brandProfile, applications, participants, finance, ...publicCampaign } = campaign;
     return {
       ...publicCampaign,
+      applicationAvailability: campaignApplicationAvailability(campaign),
+      isVerifiedBrand: Boolean(brandProfile.billingProfiles?.length),
+      isEscrowFunded: finance?.isFunded === true,
       brandProfile: {
         id: brandProfile.id, companyName: brandProfile.companyName, logoUrl: brandProfile.logoUrl,
         website: brandProfile.website, industry: brandProfile.industry, location: brandProfile.location,

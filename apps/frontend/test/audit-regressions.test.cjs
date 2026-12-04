@@ -208,3 +208,21 @@ test('workspace setup presents the creator path and omits completed setup remind
   const reminder = require('react-dom/server').renderToStaticMarkup(React.createElement(Checklist, { compact: true }));
   assert.equal(reminder, '');
 });
+
+test('campaign discovery sends its budget and creative filters to the paginated query', () => {
+  const { campaignDiscoveryQuery } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/influencer-views/campaign-discovery/campaign-discovery-query.ts'),
+  );
+  const query = campaignDiscoveryQuery(
+    { category: 'All', budgetRange: '$500 - $1K', minMatchScore: 80, platform: 'Instagram', campaignType: 'Reel / Short' },
+    { isVerifiedOnly: true, isEscrowOnly: false, payoutModel: 'Fixed Fee', creatorTier: 'Nano (1K-10K)' },
+    '  running  ', 'matchScore', 'USD',
+  );
+  assert.equal(query.search, 'running');
+  assert.deepEqual(query.deliverableTypes, ['reel', 'short']);
+  assert.equal(query.minBudget, 500);
+  assert.equal(query.maxBudget, 1000);
+  assert.equal(query.minFollowers, 1000);
+  assert.equal(query.sort, 'BEST_MATCH');
+  assert.equal(query.verifiedBrandsOnly, true);
+});

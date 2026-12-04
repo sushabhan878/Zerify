@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNumber, IsBoolean, IsEnum, Min, Max } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, IsNumber, IsBoolean, IsEnum, Min, Max } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { PaymentModel } from '@prisma/client';
 
@@ -6,11 +6,57 @@ export enum CampaignSortOption {
   BEST_MATCH = 'BEST_MATCH',
   NEWEST = 'NEWEST',
   HIGHEST_BUDGET = 'HIGHEST_BUDGET',
+  LOWEST_BUDGET = 'LOWEST_BUDGET',
   DEADLINE = 'DEADLINE',
   MOST_RELEVANT = 'MOST_RELEVANT',
 }
 
+const splitList = ({ value }: { value: unknown }) => typeof value === 'string' ? value.split('|') : value;
+const parseBoolean = ({ value }: { value: unknown }) => value === undefined ? undefined : value === true || value === 'true';
+
 export class DiscoverCampaignsQueryDto {
+  @IsOptional()
+  @Transform(splitList)
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  ids?: string[];
+
+  @IsOptional()
+  @Transform(splitList)
+  @IsArray()
+  @ArrayMaxSize(80)
+  @IsString({ each: true })
+  industries?: string[];
+
+  @IsOptional()
+  @Transform(splitList)
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  deliverableTypes?: string[];
+
+  @IsOptional()
+  @Transform(splitList)
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsEnum(PaymentModel, { each: true })
+  paymentModels?: PaymentModel[];
+
+  @IsOptional()
+  @IsString()
+  budgetCurrency?: string;
+
+  @IsOptional()
+  @Transform(parseBoolean)
+  @IsBoolean()
+  verifiedBrandsOnly?: boolean;
+
+  @IsOptional()
+  @Transform(parseBoolean)
+  @IsBoolean()
+  fundedOnly?: boolean;
+
   @IsOptional()
   @IsString()
   search?: string;

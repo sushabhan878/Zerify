@@ -26,7 +26,7 @@ import {
   MessageSquare,
   Globe,
 } from 'lucide-react';
-import { CampaignItem } from './CampaignCard';
+import { CampaignItem, closedApplicationReason } from './CampaignCard';
 import { useCurrency } from '@/context/CurrencyContext';
 
 interface CampaignDetailModalProps {
@@ -397,18 +397,19 @@ export default function CampaignDetailModal({
               </div>
             </div>
 
-            {/* 8. Escrow Protection Guarantee */}
-            <div className="p-4.5 rounded-2xl bg-slate-950/80 light:bg-purple-50/60 border border-purple-500/25 light:border-purple-200 flex items-start sm:items-center gap-3.5 shadow-md">
-              <ShieldCheck className="w-7 h-7 text-purple-400 light:text-purple-600 shrink-0 mt-0.5 sm:mt-0" />
-              <div>
-                <span className="text-xs font-bold text-white light:text-slate-900 block">
-                  Zerify 100% Escrow Protection Guaranteed
-                </span>
-                <span className="text-[11px] text-slate-400 light:text-slate-600 block mt-0.5 leading-relaxed">
-                  Campaign compensation is pre-funded into Zerify smart escrow before content creation begins. Once your submitted deliverables are approved, funds are immediately deposited into your creator wallet.
-                </span>
+            {campaign.isEscrowFunded && (
+              <div className="p-4.5 rounded-2xl bg-slate-950/80 light:bg-purple-50/60 border border-purple-500/25 light:border-purple-200 flex items-start sm:items-center gap-3.5 shadow-md">
+                <ShieldCheck className="w-7 h-7 text-purple-400 light:text-purple-600 shrink-0 mt-0.5 sm:mt-0" />
+                <div>
+                  <span className="text-xs font-bold text-white light:text-slate-900 block">
+                    Campaign funding confirmed
+                  </span>
+                  <span className="text-[11px] text-slate-400 light:text-slate-600 block mt-0.5 leading-relaxed">
+                    The brand has funded this campaign through Zerify. Review the compensation in your offer before accepting.
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* 9. Footer Action Bar */}
@@ -426,6 +427,7 @@ export default function CampaignDetailModal({
                 onClose();
                 onApply(campaign);
               }}
+              disabled={campaign.isApplied || Boolean(closedApplicationReason(campaign))}
               type="button"
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-xs font-bold text-white keep-white shadow-lg shadow-purple-950/50 flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98] transition-all"
             >
