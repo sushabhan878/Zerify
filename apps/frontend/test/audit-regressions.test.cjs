@@ -139,3 +139,26 @@ test('Backend bootstrap main.ts does not configure an unrestricted wildcard CORS
   const mainTs = fs.readFileSync(path.join(backendSrc, 'main.ts'), 'utf8');
   assert.equal(/app\.enableCors\(\s*\)/.test(mainTs), false);
 });
+
+test('campaign publishing can retry the same persisted draft and save intervening edits', async () => {
+  const { createDraftSaver } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/brand-views/campaigns/campaign-form.ts'),
+  );
+  const calls = [];
+  const saver = createDraftSaver({
+    createCampaign: async (input) => {
+      calls.push(['create', input]);
+      return { id: 'saved-draft', ...input };
+    },
+    updateCampaign: async (id, input) => {
+      calls.push(['update', id, input]);
+      return { id, ...input };
+    },
+  });
+  const initial = { title: 'Launch', description: 'Brief' };
+  await saver.save(initial, initial);
+  assert.equal((await saver.save(initial, initial)).id, 'saved-draft');
+  const edited = { ...initial, description: 'Revised brief' };
+  assert.equal((await saver.save(edited, edited)).id, 'saved-draft');
+  assert.deepEqual(calls, [['create', initial], ['update', 'saved-draft', { description: 'Revised brief' }]]);
+});

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CampaignStatus, Prisma } from '@prisma/client';
+import { CampaignStatus, PaymentModel, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { OutboxService } from '../messaging/outbox.service';
 import { OUTBOX_EVENTS } from '../messaging/events/messaging-events';
@@ -38,6 +38,62 @@ export class CampaignLifecycleService {
       if (changes.length) await this.notify(tx, updated, OUTBOX_EVENTS.CAMPAIGN_UPDATED, changes);
       return updated;
     }, { timeout: 30000 });
+  }
+
+  async publish(campaignId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await this.lockCampaign(tx, campaignId);
+      if (campaign.publishedAt && ['OPEN', 'FILLING', 'ACTIVE'].includes(campaign.status)) return campaign;
+      if (campaign.status !== CampaignStatus.DRAFT) {
+        throw new BadRequestException('Only draft campaigns can be published');
+      }
+      this.assertPublishable(campaign);
+      return tx.campaign.update({
+        where: { id: campaignId },
+        data: { status: CampaignStatus.OPEN, publishedAt: new Date() },
+        include: relations,
+      });
+    }, { timeout: 30000 });
+  }
+
+  private assertPublishable(campaign: Awaited<ReturnType<CampaignLifecycleService['lockCampaign']>>) {
+    if (!campaign.title.trim() || !campaign.description?.trim() || !campaign.industry?.trim() || !campaign.objective.some((value) => value.trim())) {
+      throw new BadRequestException('Add a campaign name, brief, industry, and objective before publishing');
+    }
+    if (!campaign.product?.productName?.trim() || !campaign.product.productType?.trim()) {
+      throw new BadRequestException('Add the advertised product or service before publishing');
+    }
+    if (!campaign.platforms.some((value) => value.trim()) || !campaign.deliverables.length ||
+        campaign.deliverables.some((item) => !item.type.trim() || item.quantity < 1)) {
+      throw new BadRequestException('Select a social platform and add at least one valid deliverable before publishing');
+    }
+    if (campaign.targetParticipants < 1 || campaign.maxParticipants < campaign.targetParticipants) {
+      throw new BadRequestException('Set a valid creator capacity before publishing');
+    }
+    if (campaign.applicationDeadline) {
+      const deadline = new Date(campaign.applicationDeadline);
+      if (deadline.getTime() % 86_400_000 === 0) deadline.setUTCHours(23, 59, 59, 999);
+      if (deadline.getTime() <= Date.now()) {
+        throw new BadRequestException('The application deadline has passed. Choose a new deadline before publishing');
+      }
+    }
+
+    const model = campaign.budgetPaymentModel;
+    const needsFixedFee = model === PaymentModel.FIXED || model === PaymentModel.HYBRID;
+    const needsProductValue = model === PaymentModel.BARTER || model === PaymentModel.HYBRID ||
+      campaign.product.hasFreeProduct;
+    if (needsProductValue && !(Number(campaign.product.freeProductValue) > 0)) {
+      throw new BadRequestException('Enter a positive gifted product value before publishing');
+    }
+    if (model === PaymentModel.BARTER) return;
+
+    const total = Number(campaign.budgetTotalAmount);
+    const minimum = Number(campaign.budgetMinPerInfluencer);
+    const maximum = Number(campaign.budgetMaxPerInfluencer);
+    if (!model || !(total > 0) || (needsFixedFee && !(minimum > 0)) ||
+        Math.max(minimum, maximum) > total || (maximum > 0 && maximum < minimum)) {
+      throw new BadRequestException('Set a valid budget and per-creator compensation before publishing');
+    }
   }
 
   async complete(campaignId: string) {

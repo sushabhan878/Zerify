@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ArrowRight, Sparkles } from 'lucide-react';
@@ -15,7 +15,7 @@ import ReviewPublishStep from './steps/ReviewPublishStep';
 import { CampaignItem, CampaignService } from '@/services/campaign.service';
 import { useToast } from '@/components/ui/Toast';
 import { useCurrency } from '@/context/CurrencyContext';
-import { campaignToForm, campaignEditPayload } from './campaign-form';
+import { campaignToForm, campaignEditPayload, createDraftSaver } from './campaign-form';
 
 const STEPS = [
   { id: 1, label: 'Basic Info', description: 'Brief & objectives' },
@@ -46,6 +46,8 @@ export default function CreateCampaignWizard({
   const [currentStep, setCurrentStep] = useState(1);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [draftSaver] = useState(() => createDraftSaver(CampaignService));
+  const saving = useRef(false);
   const [existingCampaignNames, setExistingCampaignNames] = useState<string[]>(() => {
     if (existingCampaigns && existingCampaigns.length > 0) {
       return existingCampaigns.filter((c) => c.id !== initialCampaign?.id).map((c) => (c.title || '').trim().toLowerCase()).filter(Boolean);
@@ -128,6 +130,7 @@ export default function CreateCampaignWizard({
         }
         if (
           existingCampaignNames.length > 0 &&
+          titleTrimmed.toLowerCase() !== draftSaver.savedTitle &&
           existingCampaignNames.includes(titleTrimmed.toLowerCase())
         ) {
           return {
@@ -189,8 +192,8 @@ export default function CreateCampaignWizard({
           if (formData.budgetTotalAmount === undefined || formData.budgetTotalAmount === '') {
             return { isValid: false, error: 'Total Campaign Budget Pool is required (*).' };
           }
-          if (Number(formData.budgetTotalAmount) <= Number(formData.budgetMinPerInfluencer)) {
-            return { isValid: false, error: 'Total campaign budget pool must be higher than the per-creator fixed fee.' };
+          if (Number(formData.budgetTotalAmount) < Number(formData.budgetMinPerInfluencer)) {
+            return { isValid: false, error: 'Total campaign budget pool must cover the per-creator fixed fee.' };
           }
         } else if (model === 'CUSTOM_PACKAGE') {
           return { isValid: false, error: 'Custom Package is coming soon. Please select another payment model to launch.' };
@@ -198,15 +201,15 @@ export default function CreateCampaignWizard({
           if (formData.budgetTotalAmount === undefined || formData.budgetTotalAmount === '') {
             return { isValid: false, error: 'Estimated Total Budget Pool is required (*).' };
           }
-          if (formData.budgetMaxPerInfluencer && Number(formData.budgetTotalAmount) <= Number(formData.budgetMaxPerInfluencer)) {
-            return { isValid: false, error: 'Estimated total budget pool must be higher than the maximum payout cap per creator.' };
+          if (formData.budgetMaxPerInfluencer && Number(formData.budgetTotalAmount) < Number(formData.budgetMaxPerInfluencer)) {
+            return { isValid: false, error: 'Estimated total budget pool must cover the maximum payout cap per creator.' };
           }
         } else if (model === 'PERFORMANCE_BASED') {
           if (formData.budgetTotalAmount === undefined || formData.budgetTotalAmount === '') {
             return { isValid: false, error: 'Total Budget Pool is required (*).' };
           }
-          if (formData.budgetMaxPerInfluencer && Number(formData.budgetTotalAmount) <= Number(formData.budgetMaxPerInfluencer)) {
-            return { isValid: false, error: 'Total budget pool must be higher than the max payout cap per creator.' };
+          if (formData.budgetMaxPerInfluencer && Number(formData.budgetTotalAmount) < Number(formData.budgetMaxPerInfluencer)) {
+            return { isValid: false, error: 'Total budget pool must cover the max payout cap per creator.' };
           }
         } else if (model === 'BARTER') {
           if (formData.freeProductValue === undefined || formData.freeProductValue === '') {
@@ -222,8 +225,8 @@ export default function CreateCampaignWizard({
           if (formData.budgetTotalAmount === undefined || formData.budgetTotalAmount === '') {
             return { isValid: false, error: 'Total Financial Budget is required (*).' };
           }
-          if (Number(formData.budgetTotalAmount) <= Number(formData.budgetMinPerInfluencer)) {
-            return { isValid: false, error: 'Total financial budget must be higher than the guaranteed cash payout per creator.' };
+          if (Number(formData.budgetTotalAmount) < Number(formData.budgetMinPerInfluencer)) {
+            return { isValid: false, error: 'Total financial budget must cover the guaranteed cash payout per creator.' };
           }
         }
         return { isValid: true, error: null };
@@ -378,6 +381,8 @@ export default function CreateCampaignWizard({
   };
 
   const handleSaveDraft = async () => {
+    if (saving.current) return;
+    saving.current = true;
     setIsSavingDraft(true);
     try {
       const sanitized = sanitizeCampaignPayload(formData);
@@ -387,17 +392,19 @@ export default function CreateCampaignWizard({
         onSuccess(updated);
         return;
       }
-      const created = await CampaignService.createCampaign(sanitized);
+      const created = await draftSaver.save(formData, sanitized);
       toastSuccess('Campaign draft saved successfully.', 'Draft Saved');
       onSuccess(created);
     } catch (err: any) {
       toastError(err.message || 'Failed to save draft', 'Draft Error');
     } finally {
+      saving.current = false;
       setIsSavingDraft(false);
     }
   };
 
   const handlePublish = async () => {
+    if (saving.current) return;
     for (let s = 1; s <= 6; s++) {
       const v = validateStep(s);
       if (!v.isValid) {
@@ -410,6 +417,7 @@ export default function CreateCampaignWizard({
       }
     }
 
+    saving.current = true;
     setIsPublishing(true);
     try {
       const sanitized = sanitizeCampaignPayload(formData);
@@ -419,13 +427,15 @@ export default function CreateCampaignWizard({
         onSuccess(updated);
         return;
       }
-      const created = await CampaignService.createCampaign(sanitized);
+      const created = await draftSaver.save(formData, sanitized);
       const published = await CampaignService.publishCampaign(created.id);
       toastSuccess('Campaign published and live for creator pitches!', 'Campaign Published');
       onSuccess(published);
     } catch (err: any) {
-      toastError(err.message || 'Failed to publish campaign', 'Publishing Error');
+      const saved = draftSaver.savedTitle ? ' Your draft is saved. You can retry publishing.' : '';
+      toastError((err.message || 'Failed to publish campaign.') + saved, 'Publishing Error');
     } finally {
+      saving.current = false;
       setIsPublishing(false);
     }
   };

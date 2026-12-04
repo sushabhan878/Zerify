@@ -250,23 +250,7 @@ export class CampaignService {
   }
 
   async publishCampaign(campaignId: string) {
-    const campaign = await this.repository.findCampaignById(campaignId);
-    if (!campaign) {
-      throw new NotFoundException('Campaign not found');
-    }
-
-    if (campaign.status !== CampaignStatus.DRAFT) {
-      throw new BadRequestException('Only DRAFT campaigns can be published');
-    }
-
-    // Required fields check before publish
-    if (!campaign.title || !campaign.description) {
-      throw new BadRequestException('Title and description are required to publish');
-    }
-
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.OPEN, campaign.status, {
-      publishedAt: new Date(),
-    });
+    return this.lifecycle.publish(campaignId);
   }
 
   async pauseCampaign(campaignId: string) {

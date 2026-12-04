@@ -97,6 +97,28 @@ describe('Campaign editing and soft deletion', () => {
     expect(tx.campaignOffer.updateMany).not.toHaveBeenCalled();
   });
 
+  it('keeps incomplete briefs as drafts and never publishes them from the API', async () => {
+    tx.campaign.findUnique.mockResolvedValue({ ...original, status: CampaignStatus.DRAFT, industry: '', objective: [] });
+    await expect(service.publish('campaign')).rejects.toThrow('brief, industry, and objective');
+    expect(tx.campaign.update).not.toHaveBeenCalled();
+  });
+
+  it('publishes a valid one-creator budget and treats an already published retry as successful', async () => {
+    const draft = {
+      ...original, status: CampaignStatus.DRAFT, industry: 'Beauty', objective: ['SALES'],
+      platforms: ['INSTAGRAM'], product: { productName: 'Product', productType: 'PHYSICAL' },
+      deliverables: [{ type: 'Reel', quantity: 1 }], targetParticipants: 1,
+      budgetPaymentModel: 'FIXED', budgetTotalAmount: 1000, budgetMinPerInfluencer: 1000,
+      applicationDeadline: null,
+    };
+    tx.campaign.findUnique.mockResolvedValue(draft);
+    const first = await service.publish('campaign');
+    expect(first).toMatchObject({ status: 'OPEN', publishedAt: expect.any(Date) });
+    tx.campaign.findUnique.mockResolvedValue({ ...draft, ...first, status: CampaignStatus.OPEN });
+    await expect(service.publish('campaign')).resolves.toMatchObject({ status: 'OPEN', publishedAt: first.publishedAt });
+    expect(tx.campaign.update).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects edits to deleted campaigns', async () => {
     tx.campaign.findUnique.mockResolvedValue({ ...original, status: CampaignStatus.DELETED });
     await expect(service.update('campaign', { title: 'Resurrected' })).rejects.toThrow(BadRequestException);
