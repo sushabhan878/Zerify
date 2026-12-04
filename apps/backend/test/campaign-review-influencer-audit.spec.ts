@@ -266,7 +266,7 @@ describe('Campaign, Review, Discovery, Offer & Influencer Audit (Bugs 055, 058, 
           campaign: { brandProfile: { userId: 'brand-1' } },
         }),
       };
-      const participantService = new ParticipantService(repo, {} as any);
+      const participantService = new ParticipantService(repo, {} as any, {} as any);
       await expect(
         participantService.cancelParticipant('brand-1', 'part-1'),
       ).rejects.toThrow(BadRequestException);

@@ -1,3 +1,4 @@
+import { unreservedCampaignFunds } from './campaign-funding.service';
 import {
   BadRequestException,
   ConflictException,
@@ -7,7 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { CampaignStatus, PaymentStatus, Prisma, RefundStatus } from '@prisma/client';
+import { PaymentStatus, Prisma, RefundStatus } from '@prisma/client';
 import { PaymentRepository, PrismaLike } from './payment.repository';
 import { LedgerService } from './ledger.service';
 import { FeeEngine } from './fee-engine.service';
@@ -115,7 +116,7 @@ export class PaymentService {
         amountMinor,
         currency,
       );
-      if (settled?.status === PaymentStatus.SUCCESSFUL) {
+      if (settled?.status === PaymentStatus.SUCCESSFUL && !params.idempotencyKey) {
         return settled;
       }
       // An in-flight attempt in the last 15 minutes is still payable — reuse
@@ -127,7 +128,7 @@ export class PaymentService {
       ) {
         return settled;
       }
-      if (settled) {
+      if (settled?.status === PaymentStatus.PENDING) {
         // Stale or abandoned attempt: close it so it cannot be paid later
         // while a new order is live.
         await this.transition(settled.id, PaymentStatus.CANCELLED, {
@@ -599,6 +600,7 @@ export class PaymentService {
   private async onPaymentSucceeded(payment: any, client: PrismaLike) {
     if (!payment.campaignId) return;
 
+    await this.repository.lockCampaignRow(payment.campaignId, client);
     await this.ledger.postCampaignFunding(
       {
         paymentId: payment.id,
@@ -628,9 +630,6 @@ export class PaymentService {
         currency: payment.currency,
         fundedAmountMinor,
         grossBudgetMinor: existing?.grossBudgetMinor ?? payment.amountMinor,
-        influencerPayableMinor: breakdown.influencerPayableMinor,
-        platformFeeMinor: breakdown.totalFeeMinor,
-        taxAmountMinor: breakdown.taxAmountMinor,
         remainingAmountMinor:
           fundedAmountMinor -
           (existing?.paidOutAmountMinor ?? 0n) -
@@ -645,47 +644,6 @@ export class PaymentService {
       client,
     );
 
-    // PRD §5 Step 5: Activate campaign and deliverables upon verified escrow funding
-    try {
-      const camp = await (client as any).campaign.findUnique({
-        where: { id: payment.campaignId },
-        select: { id: true, status: true },
-      });
-      if (
-        camp &&
-        ![CampaignStatus.DELETED, CampaignStatus.CANCELLED, CampaignStatus.COMPLETED].includes(
-          camp.status,
-        )
-      ) {
-        await (client as any).campaign.update({
-          where: { id: payment.campaignId },
-          data: {
-            status: CampaignStatus.ACTIVE,
-            startDate: new Date(),
-          },
-        });
-
-        await (client as any).campaignParticipant.updateMany({
-          where: { campaignId: payment.campaignId, status: 'CONFIRMED' },
-          data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() },
-        });
-
-        const confirmedParts = await (client as any).campaignParticipant.findMany({
-          where: { campaignId: payment.campaignId, status: 'PARTICIPANT_ACTIVE' },
-          select: { id: true },
-        });
-
-        const partIds = confirmedParts.map((p: any) => p.id);
-        if (partIds.length > 0) {
-          await (client as any).participantDeliverable.updateMany({
-            where: { participantId: { in: partIds }, status: 'PENDING' },
-            data: { status: 'IN_PROGRESS' },
-          });
-        }
-      }
-    } catch (actErr: any) {
-      this.logger.warn(`Could not auto-activate campaign ${payment.campaignId}: ${actErr?.message}`);
-    }
   }
 
   // ----------------------------------------------------------------- refunds
@@ -755,20 +713,6 @@ export class PaymentService {
       );
     }
 
-    if (payment.campaignId) {
-      const availableCampaignFunds = await this.ledger.getBalance({
-        ownerType: 'CAMPAIGN',
-        ownerId: payment.campaignId,
-        accountType: 'CAMPAIGN_FUNDS' as any,
-        currency: payment.currency,
-      });
-      if (availableCampaignFunds < requestedMinor) {
-        throw new ConflictException(
-          'Insufficient unallocated campaign funds remain to process this refund',
-        );
-      }
-    }
-
     const provider = this.providerFactory.getProvider(payment.provider);
 
     return this.repository.runInTransaction(async (client) => {
@@ -776,6 +720,17 @@ export class PaymentService {
       const txRefunded = await this.repository.sumRefundsForPayment(payment.id, client);
       if (payment.amountMinor - txRefunded < requestedMinor) {
         throw new ConflictException('Refund exceeds remaining payment refundable balance');
+      }
+
+      if (payment.campaignId) {
+        await this.repository.lockCampaignRow(payment.campaignId, client);
+        const finance = await this.repository.findCampaignFinance(payment.campaignId, client);
+        const unreserved = await unreservedCampaignFunds(
+          this.ledger, client, payment.campaignId, payment.currency, finance?.committedAmountMinor ?? 0n,
+        );
+        if (requestedMinor > unreserved) {
+          throw new ConflictException('Insufficient unallocated campaign funds remain to process this refund');
+        }
       }
 
       const refund = await this.repository.createRefund(
@@ -893,6 +848,7 @@ export class PaymentService {
   }
 
   private async onRefundCompleted(refund: any, payment: any, client: PrismaLike) {
+    if (payment?.campaignId) await this.repository.lockCampaignRow(payment.campaignId, client);
     await this.ledger.postRefund(
       {
         refundId: refund.id,
@@ -925,6 +881,7 @@ export class PaymentService {
           payment.campaignId,
           {
             refundedAmountMinor,
+            isFunded: finance.fundedAmountMinor > refundedAmountMinor,
             remainingAmountMinor:
               finance.fundedAmountMinor -
               refundedAmountMinor -

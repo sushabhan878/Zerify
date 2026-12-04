@@ -12,10 +12,11 @@ import StartCampaignConfirmationModal from './StartCampaignConfirmationModal';
 import BrandDepositFundsModal from '@/components/dashboard/payment-views/BrandDepositFundsModal';
 import WorkspacePaymentEscrowCard from '@/components/dashboard/campaign-execution/WorkspacePaymentEscrowCard';
 import WorkspaceNeedClarificationCard from '@/components/dashboard/campaign-execution/WorkspaceNeedClarificationCard';
-import { useCurrency } from '@/context/CurrencyContext';
+import { useApiQuery } from '@/hooks/useApiQuery';
+import { useToast } from '@/components/ui/Toast';
 import { isComplete } from '@/services/deliverable-workflow';
 import { DeliverableService } from '@/services/deliverable.service';
-import { CampaignService } from '@/services/campaign.service';
+import { CampaignService, StartFundingQuote } from '@/services/campaign.service';
 
 interface ParticipantDeliverablesPageProps {
   participant: any;
@@ -32,12 +33,16 @@ export default function ParticipantDeliverablesPage({
   onRefresh,
   onViewProfile,
 }: ParticipantDeliverablesPageProps) {
+  const { toastError } = useToast();
   const [isFinalizing, setIsFinalizing] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [liveCampaign, setLiveCampaign] = useState<any>(null);
 
   const campaignId = campaign?.id || participant?.campaignId;
+  const funding = useApiQuery<StartFundingQuote>(`/campaigns/${campaignId}/start-funding`, isConfirmModalOpen && Boolean(campaignId));
+  const [checkoutQuote, setCheckoutQuote] = useState<StartFundingQuote | null>(null);
 
   // Fetch real-time campaign details and slot metrics directly from DB
   React.useEffect(() => {
@@ -89,51 +94,11 @@ export default function ParticipantDeliverablesPage({
 
   const remainingSlots = Math.max(0, targetSlots - filledSlots);
 
-  // The deliverables pipeline unlocks once the brand officially launches/starts the campaign with escrow reservation
-  const isCampaignStarted =
-    currentCampaign?.status === 'ACTIVE' || currentCampaign?.status === 'COMPLETED';
+  const canStart = participant.status === 'CONFIRMED' &&
+    ['OPEN', 'FILLING', 'PAUSED', 'ACTIVE'].includes(currentCampaign?.status);
 
-  const { convert, currency } = useCurrency();
   const sourceCurrency = participant?.agreedCurrency || currentCampaign?.budgetCurrency || 'USD';
   const rawAgreedAmount = Number(participant?.agreedAmount ?? 0);
-
-  // Combined value of all active/confirmed collabs for this campaign
-  const combinedEscrowAmount = React.useMemo(() => {
-    const rawParts: any[] =
-      Array.isArray(currentCampaign?.participants) && currentCampaign.participants.length > 0
-        ? currentCampaign.participants
-        : participant
-        ? [participant]
-        : [];
-
-    const activeList = rawParts.filter(
-      (p) => p.status !== 'PARTICIPANT_CANCELLED' && p.status !== 'CANCELLED'
-    );
-
-    if (activeList.length === 0) {
-      return currentCampaign?.budgetTotalAmount || currentCampaign?.budgetMinPerInfluencer || 5000;
-    }
-
-    return activeList.reduce((sum: number, p: any) => {
-      const amt = Number(p.agreedAmount || 0);
-      const fromCurr = p.agreedCurrency || currentCampaign?.budgetCurrency || 'INR';
-      const converted = convert ? convert(amt, fromCurr) : amt;
-      return sum + converted;
-    }, 0);
-  }, [currentCampaign, participant, convert]);
-
-  const activeCandidateCount = React.useMemo(() => {
-    const rawParts: any[] =
-      Array.isArray(currentCampaign?.participants) && currentCampaign.participants.length > 0
-        ? currentCampaign.participants
-        : participant
-        ? [participant]
-        : [];
-    const active = rawParts.filter(
-      (p) => p.status !== 'PARTICIPANT_CANCELLED' && p.status !== 'CANCELLED'
-    );
-    return Math.max(1, active.length);
-  }, [currentCampaign, participant]);
 
   const handleOpenProfile = () => {
     if (!onViewProfile) return;
@@ -166,19 +131,38 @@ export default function ParticipantDeliverablesPage({
     }
   };
 
-  const handlePaymentSuccess = async () => {
-    setIsPaymentModalOpen(false);
+  const startCampaign = async () => {
+    if (!campaignId || isStarting) return;
+    setIsStarting(true);
     try {
-      const activeId = currentCampaign?.id || campaignId;
-      if (activeId) {
-        const updated = await CampaignService.startCampaign(activeId);
-        if (updated) setLiveCampaign(updated);
-      }
+      const updated = await CampaignService.startCampaign(campaignId);
+      setLiveCampaign(updated);
+      setIsConfirmModalOpen(false);
       onRefresh();
-    } catch (err: any) {
-      console.error('Error starting campaign:', err);
-      onRefresh();
+    } catch (error) {
+      toastError(error instanceof Error ? error.message : 'Could not start the campaign');
+      void funding.refetch();
+    } finally {
+      setIsStarting(false);
     }
+  };
+
+  const proceed = () => {
+    const quote = funding.data;
+    if (!quote || funding.isFetching || !quote.participantCount) return;
+    if (quote.shortfallAmount > 0) {
+      setCheckoutQuote(quote);
+      setIsConfirmModalOpen(false);
+      setIsPaymentModalOpen(true);
+      return;
+    }
+    void startCampaign();
+  };
+
+  const handlePaymentSuccess = () => {
+    setIsPaymentModalOpen(false);
+    setIsConfirmModalOpen(true);
+    void funding.refetch();
   };
 
   return (
@@ -235,7 +219,7 @@ export default function ParticipantDeliverablesPage({
         </div>
 
         {/* If campaign has not started (e.g. slots not filled or waiting for escrow launch) */}
-        {!isCampaignStarted ? (
+        {canStart ? (
           <div className="relative overflow-hidden p-6 sm:p-8 rounded-3xl bg-slate-950/60 light:bg-white border border-purple-500/20 light:border-slate-200/80 hover:border-purple-500/40 light:hover:border-purple-300 backdrop-blur-2xl shadow-xl shadow-purple-950/20 light:shadow-sm transition-all duration-300 flex flex-col sm:flex-row items-center justify-between gap-6 group">
             <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none light:opacity-30">
               <div className="absolute -top-16 -left-16 w-56 h-56 bg-purple-600/10 rounded-full blur-2xl group-hover:bg-purple-600/20 transition-all duration-500" />
@@ -258,7 +242,7 @@ export default function ParticipantDeliverablesPage({
                 )}
               </h4>
               <p className="text-xs sm:text-sm text-slate-400 light:text-slate-600 leading-relaxed">
-                Deliverable draft submissions and review controls will activate once the campaign is officially started with smart escrow reservation. You can start the campaign now with currently confirmed creators or wait for remaining slots.
+                Review funding before starting work with your confirmed creators. You can continue recruiting for the remaining slots.
               </p>
             </div>
 
@@ -316,13 +300,13 @@ export default function ParticipantDeliverablesPage({
         isOpen={isConfirmModalOpen}
         onClose={() => setIsConfirmModalOpen(false)}
         campaign={currentCampaign}
-        participant={participant}
+        quote={funding.data}
+        loading={funding.isFetching || isStarting}
+        errorMessage={funding.error instanceof Error ? funding.error.message : undefined}
+        onRetry={() => void funding.refetch()}
         filledSlots={filledSlots}
         totalSlots={targetSlots}
-        onProceedToEscrow={() => {
-          setIsConfirmModalOpen(false);
-          setIsPaymentModalOpen(true);
-        }}
+        onProceedToEscrow={proceed}
       />
 
       {/* Custom Payment / Escrow Deposit Modal */}
@@ -331,8 +315,8 @@ export default function ParticipantDeliverablesPage({
         onClose={() => setIsPaymentModalOpen(false)}
         campaignId={currentCampaign?.id || campaignId}
         campaignTitle={currentCampaign?.title}
-        initialAmount={Math.round(combinedEscrowAmount)}
-        creatorCount={activeCandidateCount}
+        initialAmount={checkoutQuote ? Math.max(1, checkoutQuote.shortfallAmount) : undefined}
+        creatorCount={checkoutQuote?.participantCount}
         onSuccess={handlePaymentSuccess}
       />
     </div>

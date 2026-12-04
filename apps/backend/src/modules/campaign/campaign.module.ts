@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PaymentModule } from '../payment/payment.module';
 import { FileUploadModule } from '../file-upload/file-upload.module';
 import { DeliverableAccessService } from './deliverable-access.service';
 import { DeliverableAssetsService } from './deliverable-assets.service';
@@ -28,7 +29,7 @@ import { ApplicationOwnerGuard } from './guards/application-owner.guard';
 @Module({
   // MessagingModule provides OutboxService so application lifecycle changes can
   // enqueue their system messages inside the same transaction.
-  imports: [PrismaModule, MessagingModule, FileUploadModule],
+  imports: [PrismaModule, MessagingModule, FileUploadModule, PaymentModule],
   controllers: [
     DiscoveryController,
     CampaignController,

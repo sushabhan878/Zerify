@@ -109,6 +109,14 @@ export class CampaignController {
     return this.lifecycle.complete(id);
   }
 
+  @Get(':id/start-funding')
+  @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Quote the funding required to start the confirmed collaborations' })
+  getStartFunding(@Param('id') id: string) {
+    return this.campaignService.getStartFunding(id);
+  }
+
   @Post(':id/start')
   @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
   @ApiBearerAuth()

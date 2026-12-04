@@ -15,6 +15,13 @@ export interface CampaignDeliverable {
   revisionLimit?: number;
 }
 
+export interface StartFundingQuote {
+  currency: string;
+  participantCount: number;
+  reservationAmount: number;
+  shortfallAmount: number;
+}
+
 export interface CampaignItem {
   id: string;
   title: string;

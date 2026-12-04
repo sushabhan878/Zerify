@@ -245,6 +245,10 @@ export class CampaignFinanceService {
         throw new ConflictException('Campaign has not been funded');
       }
 
+      if (finance.committedAmountMinor > 0n) {
+        throw new ConflictException('Campaign funds are reserved for individual collaborations');
+      }
+      if (campaign.status !== 'COMPLETED') throw new ConflictException('Complete the campaign before settling it');
       const netFundedMinor = finance.fundedAmountMinor - finance.refundedAmountMinor;
       if (netFundedMinor <= 0n) {
         throw new ConflictException('No unrefunded campaign funds remain to settle');
@@ -309,9 +313,9 @@ export class CampaignFinanceService {
         params.influencerProfileId,
         client,
       );
-      if (!participant || participant.status === 'PARTICIPANT_CANCELLED') {
+      if (!participant || participant.status !== 'PARTICIPANT_COMPLETED') {
         throw new ForbiddenException(
-          'Influencer is not an active participant of this campaign',
+          'The collaboration must be completed before attributing a payable',
         );
       }
 

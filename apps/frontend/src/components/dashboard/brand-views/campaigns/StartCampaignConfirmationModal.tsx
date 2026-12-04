@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Check, ArrowRight, Lock, Users } from 'lucide-react';
-import Money from '@/components/currency/Money';
-import { useCurrency } from '@/context/CurrencyContext';
+import { formatCurrency } from '@/utils/currency';
+import type { StartFundingQuote } from '@/services/campaign.service';
 
 interface StartCampaignConfirmationModalProps {
   isOpen: boolean;
   onClose: () => void;
   campaign: any;
-  participant?: any;
+  quote?: StartFundingQuote;
+  loading: boolean;
+  errorMessage?: string;
+  onRetry: () => void;
   filledSlots: number;
   totalSlots: number;
   onProceedToEscrow: () => void;
@@ -20,12 +23,14 @@ export default function StartCampaignConfirmationModal({
   isOpen,
   onClose,
   campaign,
-  participant,
+  quote,
+  loading,
+  errorMessage,
+  onRetry,
   filledSlots,
   totalSlots,
   onProceedToEscrow,
 }: StartCampaignConfirmationModalProps) {
-  const { currency, convert } = useCurrency();
   const [mounted, setMounted] = useState(false);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [agreedPrivacy, setAgreedPrivacy] = useState(false);
@@ -46,33 +51,7 @@ export default function StartCampaignConfirmationModal({
     }
   }, [isOpen]);
 
-  // Calculate combined value of all selected candidates / active collabs for this campaign
-  const { totalEscrowAmount, candidateCount } = useMemo(() => {
-    const rawParticipants: any[] =
-      Array.isArray(campaign?.participants) && campaign.participants.length > 0
-        ? campaign.participants
-        : participant
-        ? [participant]
-        : [];
-
-    const activeList = rawParticipants.filter(
-      (p) => p.status !== 'PARTICIPANT_CANCELLED' && p.status !== 'CANCELLED'
-    );
-
-    if (activeList.length === 0) {
-      const fallback = campaign?.budgetTotalAmount || campaign?.budgetMinPerInfluencer || 5000;
-      return { totalEscrowAmount: fallback, candidateCount: 0 };
-    }
-
-    const total = activeList.reduce((sum, p) => {
-      const amt = Number(p.agreedAmount || 0);
-      const fromCurr = p.agreedCurrency || campaign?.budgetCurrency || 'INR';
-      const converted = convert ? convert(amt, fromCurr) : amt;
-      return sum + converted;
-    }, 0);
-
-    return { totalEscrowAmount: total, candidateCount: activeList.length };
-  }, [campaign, participant, convert]);
+  const candidateCount = quote?.participantCount ?? 0;
 
   if (!isOpen || !mounted) return null;
 
@@ -148,7 +127,7 @@ export default function StartCampaignConfirmationModal({
 
             <div className="text-left sm:text-right shrink-0">
               <span className="text-2xl sm:text-3xl font-black text-emerald-400 light:text-emerald-600 tracking-tight leading-none block drop-shadow-[0_0_15px_rgba(52,211,153,0.35)]">
-                <Money amount={totalEscrowAmount} currency={currency} />
+                {quote ? formatCurrency(quote.reservationAmount, quote.currency) : '—'}
               </span>
               <span className="text-[11px] font-medium text-slate-400 light:text-slate-500 block pt-1.5">
                 {candidateCount > 1
@@ -280,12 +259,22 @@ export default function StartCampaignConfirmationModal({
                 <Check className="w-3 h-3 stroke-[3]" />
               </div>
               <span className="text-xs text-slate-300 light:text-slate-700 leading-snug group-hover:text-slate-200 light:group-hover:text-slate-900 transition-colors">
-                I understand that campaign funds will be <span className="text-emerald-400 light:text-emerald-600 font-semibold">safely reserved in Smart Escrow</span> and released to creators only upon review and approval.
+                I understand that funds are reserved before paid work begins and credited after the required approval and verification.
               </span>
             </label>
           </div>
         </div>
 
+        {errorMessage && (
+          <div role="alert" className="text-sm text-rose-300 light:text-rose-700">
+            {errorMessage} <button type="button" className="underline" disabled={loading} onClick={onRetry}>Retry</button>
+          </div>
+        )}
+        {quote && quote.shortfallAmount > 0 && (
+          <p className="text-sm font-semibold text-amber-300 light:text-amber-800">
+            Additional funding required: {formatCurrency(quote.shortfallAmount, quote.currency)}
+          </p>
+        )}
         {/* Modal Actions */}
         <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
           <button
@@ -298,12 +287,12 @@ export default function StartCampaignConfirmationModal({
 
           <button
             type="button"
-            disabled={!allAgreed}
+            disabled={!allAgreed || loading || Boolean(errorMessage) || !candidateCount}
             onClick={onProceedToEscrow}
             className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs font-black text-white keep-white bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 hover:from-purple-500 hover:via-indigo-500 hover:to-purple-500 disabled:opacity-40 disabled:pointer-events-none shadow-lg shadow-purple-950/50 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5 text-purple-200 keep-white" />
-            <span className="text-white keep-white">Continue with Escrow Reservation</span>
+            <span className="text-white keep-white">{loading ? 'Checking funding…' : quote?.shortfallAmount ? 'Add campaign funds' : 'Start campaign'}</span>
             <ArrowRight className="w-4 h-4 text-purple-200 keep-white" />
           </button>
         </div>

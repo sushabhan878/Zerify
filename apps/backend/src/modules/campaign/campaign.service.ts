@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { CampaignFundingService } from '../payment/campaign-funding.service';
 import { CampaignRepository } from './campaign.repository';
 import { CampaignLifecycleService } from './campaign-lifecycle.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
@@ -17,6 +18,7 @@ export class CampaignService {
     private readonly repository: CampaignRepository,
     private readonly prisma: PrismaService,
     private readonly lifecycle: CampaignLifecycleService,
+    private readonly funding: CampaignFundingService,
   ) {}
 
   private generateSlug(title: string): string {
@@ -295,15 +297,22 @@ export class CampaignService {
     });
   }
 
+  getStartFunding(campaignId: string) {
+    return this.funding.getStartQuote(campaignId);
+  }
+
   async startCampaign(campaignId: string) {
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${campaignId} FOR UPDATE`;
       const campaign = await tx.campaign.findUnique({ where: { id: campaignId } });
       if (!campaign) throw new NotFoundException('Campaign not found');
-      if (campaign.status === CampaignStatus.ACTIVE) return campaign;
-      if (!['OPEN', 'FILLING', 'PAUSED'].includes(campaign.status)) {
+      if (!['OPEN', 'FILLING', 'PAUSED', 'ACTIVE'].includes(campaign.status)) {
         throw new BadRequestException(`Cannot start a ${campaign.status.toLowerCase()} campaign`);
       }
+      const confirmed = await tx.campaignParticipant.findMany({ where: { campaignId, status: 'CONFIRMED' } });
+      if (campaign.status === CampaignStatus.ACTIVE && !confirmed.length) return campaign;
+      await this.funding.reserveForStart(tx, campaign, confirmed);
+
       const updatedCampaign = await tx.campaign.update({ where: { id: campaignId }, data: {
         status: CampaignStatus.ACTIVE, startDate: campaign.startDate || new Date(),
       } });

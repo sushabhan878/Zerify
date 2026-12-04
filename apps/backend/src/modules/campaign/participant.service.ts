@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { CampaignFundingService } from '../payment/campaign-funding.service';
 import { CampaignRepository } from './campaign.repository';
 import { ParticipantStatus, OfferStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -13,6 +14,7 @@ export class ParticipantService {
   constructor(
     private readonly repository: CampaignRepository,
     private readonly prisma: PrismaService,
+    private readonly funding: CampaignFundingService,
   ) {}
 
   async listCampaignParticipants(campaignId: string, userId: string) {
@@ -100,12 +102,16 @@ export class ParticipantService {
     }
 
     if (!isInfluencer) throw new ForbiddenException('Only the assigned creator can start this campaign');
-    if (participant.status !== 'CONFIRMED') throw new BadRequestException('Only a confirmed collaboration can be started');
+    if (!['CONFIRMED', 'PARTICIPANT_ACTIVE'].includes(participant.status)) throw new BadRequestException('Only a confirmed collaboration can be started');
     return this.prisma.$transaction(
       async tx => {
         await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${participant.campaignId} FOR UPDATE`;
         const campaign = await tx.campaign.findUniqueOrThrow({ where: { id: participant.campaignId } });
         if (!['OPEN', 'FILLING', 'ACTIVE'].includes(campaign.status)) throw new BadRequestException('Campaign is no longer active');
+        const current = await tx.campaignParticipant.findUniqueOrThrow({ where: { id: participantId } });
+        if (current.status === 'PARTICIPANT_ACTIVE') return { started: true };
+        if (current.status !== 'CONFIRMED') throw new BadRequestException('Only a confirmed collaboration can be started');
+        await this.funding.reserveForStart(tx, campaign, [current]);
         const changed = await tx.campaignParticipant.updateMany({ where: { id: participantId, status: 'CONFIRMED' }, data: { status: 'PARTICIPANT_ACTIVE', startedAt: new Date() } });
         if (!changed.count) throw new BadRequestException('Campaign has already been started or cancelled');
         await tx.participantDeliverable.updateMany({ where: { participantId, status: 'PENDING' }, data: { status: 'IN_PROGRESS' } });
