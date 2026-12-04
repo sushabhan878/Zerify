@@ -8,7 +8,7 @@ describe('deliverable workflow', () => {
   let d: any, tx: any, service: DeliverableWorkflowService, outbox: any;
   beforeEach(() => {
     d = { id: 'd1', campaignId: 'campaign', participantId: 'p1', type: 'Instagram Reel', version: 0,
-      status: 'IN_PROGRESS', requirements: {}, revisions: [],
+      status: 'IN_PROGRESS', requirements: {}, revisions: [], revisionCount: 0,
       participant: { id: 'p1', applicationId: 'app', influencerProfileId: 'ip', status: 'PARTICIPANT_ACTIVE',
         influencerProfile: { userId: 'creator' }, campaign: { status: 'ACTIVE', title: 'Launch', brandProfile: { userId: 'brand' } } },
     };
@@ -119,6 +119,33 @@ describe('deliverable workflow', () => {
     d.requirements.allowLateSubmission = true;
     await service.submit('creator', 'd1', submit()); expect(d.status).toBe('SUBMITTED');
   });
+  it('enforces the revision limit on content and publication without preventing rejection', async () => {
+    d.requirements = { revisionLimit: 1, requiresPreApproval: false };
+    d.revisionCount = 1;
+    await service.submit('creator', 'd1', submit({ submissionType: 'PUBLISHED_URL', assetIds: [], publishedUrl: 'https://instagram.com/reel/a' }));
+    const revision = { decision: 'REVISION_REQUESTED' as const, expectedVersion: 1, comments: 'Replace the intro' };
+    await expect(service.review('brand', 'd1', revision)).rejects.toThrow('agreed revision limit');
+    await service.review('brand', 'd1', { decision: 'APPROVED', expectedVersion: 1 });
+    await expect(service.review('brand', 'd1', revision)).rejects.toThrow('agreed revision limit');
+    await service.review('brand', 'd1', { decision: 'REJECTED', expectedVersion: 1, comments: 'The post is private' });
+    expect(d.status).toBe('DELIVERABLE_REJECTED');
+    expect(d.revisions[0].status).toBe('APPROVED');
+  });
+
+  it('enforces the publication cutoff on each path and allows late links if configured', async () => {
+    d.requirements = { allowLateSubmission: false, publicationDeadline: '2020-01-01', requiresPreApproval: false };
+    const socialUrl = 'https://instagram.com/reel/a';
+    await expect(service.submit('creator', 'd1', submit({ submissionType: 'PUBLISHED_URL', assetIds: [], publishedUrl: socialUrl }))).rejects.toThrow('publication deadline');
+    await expect(service.submit('creator', 'd1', submit({ submissionType: 'LINK', assetIds: [], contentUrl: socialUrl }))).rejects.toThrow('publication deadline');
+    await service.submit('creator', 'd1', submit());
+    await service.review('brand', 'd1', { decision: 'APPROVED', expectedVersion: 1 });
+    const publication = { expectedVersion: 1, publishedUrl: socialUrl };
+    await expect(service.publish('creator', 'd1', publication)).rejects.toThrow('publication deadline');
+    d.requirements.allowLateSubmission = true;
+    await service.publish('creator', 'd1', publication);
+    expect(d.status).toBe('PUBLISHED');
+  });
+
   it('rejects missing or foreign upload IDs', async () => {
     tx.deliverableAsset.findMany.mockResolvedValue([]);
     await expect(service.submit('creator', 'd1', submit())).rejects.toThrow('file');

@@ -5,6 +5,7 @@ export interface DeliverableRules {
   requiresPublication: boolean;
   allowLateSubmission: boolean;
   publicationDeadline?: string;
+  revisionLimit: number;
   maxFileSizeMb: number;
   allowedMimeTypes: string[];
   mandatoryHashtags?: string[];
@@ -15,12 +16,26 @@ export interface DeliverableRules {
 
 export const DEFAULT_RULES: DeliverableRules = {
   requiresPreApproval: true, requiresPublication: true, allowLateSubmission: true,
-  maxFileSizeMb: 100,
+  revisionLimit: 2, maxFileSizeMb: 100,
   allowedMimeTypes: ['video/mp4', 'video/quicktime', 'image/jpeg', 'image/png', 'image/webp'],
 };
 
 export function rulesOf(snapshot: unknown): DeliverableRules {
-  return { ...DEFAULT_RULES, ...(snapshot && typeof snapshot === 'object' ? snapshot : {}) };
+  const rules = { ...DEFAULT_RULES, ...(snapshot && typeof snapshot === 'object' ? snapshot : {}) };
+  if (!Number.isInteger(rules.revisionLimit) || rules.revisionLimit < 0) {
+    rules.revisionLimit = DEFAULT_RULES.revisionLimit;
+  }
+  return rules;
+}
+
+export function isDeadlinePast(value: string | Date | null | undefined, now = Date.now()) {
+  if (!value) return false;
+  const deadline = new Date(value);
+  // The date pickers store day-only deadlines at midnight UTC.
+  if (deadline.getTime() % 86_400_000 === 0) {
+    deadline.setUTCHours(23, 59, 59, 999);
+  }
+  return now > deadline.getTime();
 }
 
 export function isDeliverableComplete(d: { status: string; requirements: unknown }) {

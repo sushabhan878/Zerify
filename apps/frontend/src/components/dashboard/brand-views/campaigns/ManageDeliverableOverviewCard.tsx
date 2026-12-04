@@ -251,7 +251,7 @@ export default function ManageDeliverableOverviewCard({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {deliverables.map((del: any, idx: number) => {
-                  const revisionLimit = del.requirements?.revisionLimit || del.revisionLimit || 2;
+                  const revisionLimit = del.requirements?.revisionLimit ?? del.revisionLimit ?? 2;
                   const revisionCount = del.revisionCount || 0;
                   const delName = formatDeliverableName(del.platform, del.type, del.title);
 

@@ -3,7 +3,7 @@ import { Prisma, DeliverableStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { DeliverableAccessService, deliverableInclude } from './deliverable-access.service';
 import { DeliverableEventsService } from './deliverable-events.service';
-import { normalizeSocialUrl, rulesOf } from './deliverable-rules';
+import { isDeadlinePast, normalizeSocialUrl, rulesOf } from './deliverable-rules';
 import { SubmitDeliverableDto } from './dto/submit-deliverable.dto';
 import { ReviewDeliverableDto } from './dto/review-deliverable.dto';
 import { PublishDeliverableDto } from './dto/publish-deliverable.dto';
@@ -51,7 +51,6 @@ export class DeliverableWorkflowService {
       if (!['PENDING', 'IN_PROGRESS', 'REVISION_REQUESTED'].includes(d.status)) throw new BadRequestException('This deliverable is not accepting submissions');
       if (!dto.confirmed) throw new BadRequestException('Confirm the campaign requirements before submitting');
       const rules = rulesOf(d.requirements);
-      if (!rules.allowLateSubmission && d.dueDate && new Date() > d.dueDate) throw new BadRequestException('The submission deadline has passed');
       let publishedUrl: string | undefined;
       const assetIds = [...new Set(dto.assetIds || [])];
       let filesList: string[] = [];
@@ -83,6 +82,10 @@ export class DeliverableWorkflowService {
           throw new BadRequestException('A file is missing, belongs to another submission, or does not meet campaign limits');
         }
       }
+      const deadline = publishedUrl ? rules.publicationDeadline ?? d.dueDate : d.dueDate;
+      if (!rules.allowLateSubmission && isDeadlinePast(deadline)) {
+        throw new BadRequestException(publishedUrl ? 'The publication deadline has passed' : 'The submission deadline has passed');
+      }
       const version = d.version + 1;
       const revision = await tx.deliverableRevision.create({ data: {
         deliverableId: id, version, submittedBy: userId, submissionType: dto.submissionType,
@@ -109,18 +112,21 @@ export class DeliverableWorkflowService {
       this.checkVersion(d, dto.expectedVersion);
       if (!['SUBMITTED', 'READY_TO_PUBLISH', 'APPROVED', 'PUBLISHED'].includes(d.status)) throw new BadRequestException('Only the current submitted version can be reviewed');
       if (dto.decision !== 'APPROVED' && !dto.comments?.trim()) throw new BadRequestException('Actionable feedback is required for revisions or rejection');
+      const rules = rulesOf(d.requirements);
+      if (dto.decision === 'REVISION_REQUESTED' && d.revisionCount >= rules.revisionLimit) {
+        throw new BadRequestException('The agreed revision limit has been reached');
+      }
       if (d.status === 'PUBLISHED') {
-        if (dto.decision !== 'REVISION_REQUESTED') throw new BadRequestException('Confirm publication or request a revision with feedback');
+        if (dto.decision === 'APPROVED') throw new BadRequestException('Use verification to confirm publication');
+        const revisionRequested = dto.decision === 'REVISION_REQUESTED';
+        const status = revisionRequested ? 'REVISION_REQUESTED' : 'DELIVERABLE_REJECTED';
         await tx.participantDeliverable.update({ where: { id }, data: {
-          status: 'REVISION_REQUESTED', verificationStatus: 'VERIFICATION_FAILED', reviewComments: dto.comments?.trim(),
-          revisionCount: { increment: 1 },
+          status, verificationStatus: 'VERIFICATION_FAILED', reviewComments: dto.comments?.trim(),
+          ...(revisionRequested ? { revisionCount: { increment: 1 } } : {}),
         } });
-        await tx.campaignParticipant.updateMany({
-          where: { id: d.participantId, status: 'PARTICIPANT_COMPLETED' },
-          data: { status: 'PARTICIPANT_ACTIVE', completedAt: null },
-        });
-        // Preserve the original content approval; publication review is a separate audit event.
-        await this.events.record(tx, d, userId, 'PUBLICATION_REVISION_REQUESTED', 'REVISION_REQUESTED', { feedback: dto.comments!.trim(), url: d.publishedUrl });
+        // Preserve the original content approval in the version history.
+        const event = revisionRequested ? 'PUBLICATION_REVISION_REQUESTED' : 'PUBLICATION_REJECTED';
+        await this.events.record(tx, d, userId, event, status, { feedback: dto.comments!.trim(), url: d.publishedUrl });
         return;
       }
       const latest = d.revisions[0];
@@ -129,7 +135,7 @@ export class DeliverableWorkflowService {
       if (dto.decision === 'APPROVED') {
         if (!latest.isFinal) status = 'IN_PROGRESS';
         else if (latest.publishedUrl) status = 'PUBLISHED';
-        else if (rulesOf(d.requirements).requiresPublication) status = 'READY_TO_PUBLISH';
+        else if (rules.requiresPublication) status = 'READY_TO_PUBLISH';
         else status = 'APPROVED';
       }
       await tx.deliverableRevision.update({ where: { id: latest.id }, data: {
@@ -151,8 +157,12 @@ export class DeliverableWorkflowService {
   publish(userId: string, id: string, dto: PublishDeliverableDto) {
     return this.mutate(userId, id, 'creator', async (tx, d) => {
       this.checkVersion(d, dto.expectedVersion);
-      if (!['APPROVED', 'READY_TO_PUBLISH'].includes(d.status) || !rulesOf(d.requirements).requiresPublication) {
+      const rules = rulesOf(d.requirements);
+      if (!['APPROVED', 'READY_TO_PUBLISH'].includes(d.status) || !rules.requiresPublication) {
         throw new BadRequestException('Final content must be approved for publication first');
+      }
+      if (!rules.allowLateSubmission && isDeadlinePast(rules.publicationDeadline)) {
+        throw new BadRequestException('The publication deadline has passed');
       }
       const url = await this.checkUrl(tx, d, dto.publishedUrl);
       await tx.participantDeliverable.update({ where: { id }, data: { status: 'PUBLISHED', publishedUrl: url, verificationStatus: 'MANUAL_REVIEW_REQUIRED' } });
