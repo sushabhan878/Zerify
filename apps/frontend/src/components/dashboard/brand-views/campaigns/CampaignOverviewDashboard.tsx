@@ -198,7 +198,7 @@ export default function CampaignOverviewDashboard({
 
       if (matchingOffer && isCreatorCounter) {
         // Brand accepts creator's counter offer directly -> immediately counts as an active collaboration!
-        await OfferService.acceptOffer(matchingOffer.id);
+        await OfferService.acceptOffer(matchingOffer.id, matchingOffer.updatedAt);
       } else {
         const sourceCurr =
           app.proposedCurrency ||

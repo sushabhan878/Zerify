@@ -36,3 +36,9 @@ export class CreateOfferDto {
   @IsBoolean()
   isCounterOffer?: boolean;
 }
+
+export class AcceptOfferDto {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
