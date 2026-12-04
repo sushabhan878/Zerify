@@ -40,6 +40,38 @@ export class CampaignLifecycleService {
     }, { timeout: 30000 });
   }
 
+  async complete(campaignId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await this.lockCampaign(tx, campaignId);
+      if (campaign.status === CampaignStatus.COMPLETED) return campaign;
+      if (!['ACTIVE', 'FILLING', 'PAUSED'].includes(campaign.status)) {
+        throw new BadRequestException('This campaign cannot be completed from its current status');
+      }
+
+      const participants = await tx.campaignParticipant.findMany({
+        where: { campaignId },
+        select: { status: true },
+      });
+      if (!participants.some((participant) => participant.status === 'PARTICIPANT_COMPLETED') ||
+          participants.some((participant) => ['CONFIRMED', 'PARTICIPANT_ACTIVE'].includes(participant.status))) {
+        throw new BadRequestException('Complete or cancel the remaining collaborations before closing this campaign');
+      }
+
+      const now = new Date();
+      const updated = await tx.campaign.update({
+        where: { id: campaignId },
+        data: { status: CampaignStatus.COMPLETED, completedAt: now, applicationsClosedAt: campaign.applicationsClosedAt ?? now },
+        include: relations,
+      });
+      await tx.campaignOffer.updateMany({
+        where: { campaignId, status: 'PENDING' },
+        data: { status: 'CANCELLED', respondedAt: now },
+      });
+      await this.notify(tx, updated, OUTBOX_EVENTS.CAMPAIGN_COMPLETED);
+      return updated;
+    }, { maxWait: 15000, timeout: 30000 });
+  }
+
   async delete(campaignId: string) {
     return this.prisma.$transaction(async (tx) => {
       const campaign = await this.lockCampaign(tx, campaignId);

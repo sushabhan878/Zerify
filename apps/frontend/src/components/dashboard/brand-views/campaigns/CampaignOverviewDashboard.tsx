@@ -99,9 +99,6 @@ export default function CampaignOverviewDashboard({
 
       if (campRes.status === 'fulfilled' && campRes.value) {
         setCampaign(campRes.value);
-        if (campRes.value.status === 'COMPLETED' || campRes.value.status === 'CANCELLED') {
-          ReviewService.getReviewStatus(campaignId).then(setReviewStatus).catch(() => {});
-        }
       }
       if (appRes.status === 'fulfilled' && Array.isArray(appRes.value)) {
         setApplications(appRes.value);
@@ -111,6 +108,10 @@ export default function CampaignOverviewDashboard({
       }
       if (partRes.status === 'fulfilled' && Array.isArray(partRes.value)) {
         setParticipants(partRes.value);
+        if (partRes.value.some((participant: any) => participant.status === 'PARTICIPANT_COMPLETED') ||
+          (campRes.status === 'fulfilled' && ['COMPLETED', 'CANCELLED'].includes(campRes.value.status))) {
+          ReviewService.getReviewStatus(campaignId).then(setReviewStatus).catch(() => {});
+        }
         if (initialCollabId) {
           const matched = partRes.value.find((p: any) => p.id === initialCollabId);
           if (matched) {
@@ -126,12 +127,18 @@ export default function CampaignOverviewDashboard({
     }
   }, [campaignId, initialCollabId]);
 
+  const reviewableParticipants = participants.filter((participant) => (
+    participant.status === 'PARTICIPANT_COMPLETED' ||
+      (participant.status === 'PARTICIPANT_ACTIVE' && ['COMPLETED', 'CANCELLED'].includes(campaign?.status ?? ''))
+  ) && !reviewStatus?.reviewedInfluencerIds?.includes(participant.influencerProfileId));
+  const canCompleteCampaign = ['ACTIVE', 'FILLING', 'PAUSED'].includes(campaign?.status ?? '') &&
+    participants.some((participant) => participant.status === 'PARTICIPANT_COMPLETED') &&
+    !participants.some((participant) => ['CONFIRMED', 'PARTICIPANT_ACTIVE'].includes(participant.status));
+
   const handleReviewSuccess = () => {
     setShowReviewModal(false);
     setReviewTargetInfluencer(null);
-    if (campaign?.status === 'COMPLETED' || campaign?.status === 'CANCELLED') {
-      ReviewService.getReviewStatus(campaignId).then(setReviewStatus).catch(() => {});
-    }
+    ReviewService.getReviewStatus(campaignId).then(setReviewStatus).catch(() => {});
   };
 
   useEffect(() => {
@@ -619,49 +626,44 @@ export default function CampaignOverviewDashboard({
                 <span className="keep-white text-white">Publish Campaign</span>
               </button>
             )}
-            <CampaignActions campaign={campaign} onUpdated={() => void loadData(true)} onDeleted={onBack} />
+            <CampaignActions campaign={campaign} canComplete={canCompleteCampaign} onUpdated={() => void loadData(true)} onDeleted={onBack} />
           </div>
         </div>
       </div>
 
-      {/* Review Prompt Banner - shown when campaign is completed/cancelled and review not yet submitted */}
-      {(campaign.status === 'COMPLETED' || campaign.status === 'CANCELLED') &&
-        reviewStatus &&
-        !reviewStatus.hasBrandReview && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-purple-900/30 via-indigo-900/20 to-purple-900/30 border border-purple-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center shrink-0">
-                <Star className="w-5 h-5 text-purple-400" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">Rate your experience</h4>
-                <p className="text-xs text-white/40">
-                  This campaign is {campaign.status.toLowerCase()}. Share your feedback about the creators you worked with.
-                </p>
-              </div>
+      {campaign.status !== 'DELETED' && reviewStatus && reviewableParticipants.length > 0 && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-purple-900/30 via-indigo-900/20 to-purple-900/30 border border-purple-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center shrink-0">
+              <Star className="w-5 h-5 text-purple-400" />
             </div>
-            {participants.length > 0 && (
-              <div className="flex items-center gap-2 flex-wrap">
-                {participants.map((p: any) => (
-                  <button
-                    key={p.id}
-                    onClick={() => {
-                      setReviewTargetInfluencer({
-                        id: p.influencerProfileId,
-                        name: p.influencerProfile?.handle || p.influencerProfile?.user?.name || 'Creator',
-                      });
-                      setShowReviewModal(true);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5"
-                  >
-                    <Star className="w-3 h-3" />
-                    Review {p.influencerProfile?.handle || p.influencerProfile?.user?.name || 'Creator'}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div>
+              <h4 className="text-sm font-bold text-white">Rate your experience</h4>
+              <p className="text-xs text-white/40">
+                Share feedback about the creators you worked with.
+              </p>
+            </div>
           </div>
-        )}
+          <div className="flex items-center gap-2 flex-wrap">
+              {reviewableParticipants.map((p: any) => (
+                <button
+                  key={p.id}
+                  onClick={() => {
+                    setReviewTargetInfluencer({
+                      id: p.influencerProfileId,
+                      name: p.influencerProfile?.handle || p.influencerProfile?.user?.name || 'Creator',
+                    });
+                    setShowReviewModal(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5"
+                >
+                  <Star className="w-3 h-3" />
+                  Review {p.influencerProfile?.handle || p.influencerProfile?.user?.name || 'Creator'}
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Navigation Tabs in Logical Lifecycle Order */}
       <div className="flex items-center gap-2 border-b border-white/10 light:border-slate-200 pb-2 overflow-x-auto no-scrollbar">

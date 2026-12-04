@@ -33,6 +33,7 @@ export interface CampaignReviewItem {
 
 export interface ReviewStatusResponse {
   hasBrandReview: boolean;
+  reviewedInfluencerIds: string[];
   hasInfluencerReview: boolean;
 }
 

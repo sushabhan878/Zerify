@@ -24,6 +24,10 @@ const TEMPLATES: Record<OutboxEventType, Renderer> = {
     messageKey: 'system.campaign.updated',
     text: `${brandOf(p)} updated the campaign "${p.campaignTitle}".\n\n${(p.changes ?? []).map((change) => `${change.field}: ${change.before} → ${change.after}`).join('\n')}\n\nExisting accepted collaboration terms remain unchanged.`,
   }),
+  [OUTBOX_EVENTS.CAMPAIGN_COMPLETED]: (p) => ({
+    messageKey: 'system.campaign.completed',
+    text: `The campaign "${p.campaignTitle}" is complete. Applications are closed and your collaboration records are still available.`,
+  }),
   [OUTBOX_EVENTS.CAMPAIGN_DELETED]: (p) => ({
     messageKey: 'system.campaign.deleted',
     text: `${brandOf(p)} deleted the campaign "${p.campaignTitle}". It is no longer available for applications or new collaborations. Your application, collaboration records, and conversation history have been retained. Please contact the brand in this chat about any ongoing collaboration.`,

@@ -101,6 +101,14 @@ export class CampaignController {
     return this.campaignService.cancelCampaign(id);
   }
 
+  @Post(':id/complete')
+  @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Complete a campaign once its collaborations are closed' })
+  async completeCampaign(@Param('id') id: string) {
+    return this.lifecycle.complete(id);
+  }
+
   @Post(':id/start')
   @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
   @ApiBearerAuth()

@@ -9,6 +9,13 @@ import { PrismaService } from '../../database/prisma.service';
 import { SubmitReviewDto } from './dto/submit-review.dto';
 import { CampaignStatus, ParticipantStatus, Prisma, ReviewType, CampaignReviewStatus } from '@prisma/client';
 
+function canReviewCollaboration(campaignStatus: CampaignStatus, participantStatus: ParticipantStatus) {
+  if (campaignStatus === CampaignStatus.DELETED) return false;
+  return participantStatus === ParticipantStatus.PARTICIPANT_COMPLETED ||
+    (participantStatus === ParticipantStatus.PARTICIPANT_ACTIVE &&
+      ([CampaignStatus.COMPLETED, CampaignStatus.CANCELLED] as CampaignStatus[]).includes(campaignStatus));
+}
+
 @Injectable()
 export class ReviewService {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,15 +36,6 @@ export class ReviewService {
 
     if (!campaign) {
       throw new NotFoundException('Campaign not found');
-    }
-
-    if (
-      campaign.status !== CampaignStatus.COMPLETED &&
-      campaign.status !== CampaignStatus.CANCELLED
-    ) {
-      throw new BadRequestException(
-        'Reviews can only be submitted for completed or cancelled campaigns',
-      );
     }
 
     const user = await this.prisma.user.findUnique({
@@ -63,10 +61,10 @@ export class ReviewService {
       const isParticipant = campaign.participants.some(
         (p) =>
           p.influencerProfileId === dto.revieweeInfluencerId &&
-          p.status !== ParticipantStatus.PARTICIPANT_CANCELLED,
+          canReviewCollaboration(campaign.status, p.status),
       );
       if (!isParticipant) {
-        throw new BadRequestException('Only active or completed campaign participants can be reviewed');
+        throw new BadRequestException('This collaboration is not eligible for review yet');
       }
     }
 
@@ -83,10 +81,10 @@ export class ReviewService {
       const isParticipant = campaign.participants.some(
         (p) =>
           p.influencerProfile?.userId === userId &&
-          p.status !== ParticipantStatus.PARTICIPANT_CANCELLED,
+          canReviewCollaboration(campaign.status, p.status),
       );
-      if (!isParticipant && campaign.brandProfileId !== user.brandProfile?.id) {
-        throw new BadRequestException('You must be an active or completed participant of this campaign to review it');
+      if (!isParticipant) {
+        throw new BadRequestException('This collaboration is not eligible for review yet');
       }
     }
 
@@ -201,11 +199,12 @@ export class ReviewService {
         campaignId,
         reviewerUserId: userId,
       },
-      select: { reviewType: true, status: true },
+      select: { reviewType: true, revieweeInfluencerId: true },
     });
 
     return {
       hasBrandReview: reviews.some((r) => r.reviewType === 'BRAND_TO_INFLUENCER'),
+      reviewedInfluencerIds: reviews.flatMap((review) => review.revieweeInfluencerId ? [review.revieweeInfluencerId] : []),
       hasInfluencerReview: reviews.some((r) => r.reviewType === 'INFLUENCER_TO_BRAND'),
     };
   }

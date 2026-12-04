@@ -27,6 +27,7 @@ describe('Campaign editing and soft deletion', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn(async ({ data }) => ({ ...original, ...data })),
       },
+      campaignOffer: { updateMany: jest.fn() },
       campaignApplication: { findMany: jest.fn().mockResolvedValue([
         { id: 'app-a', influencerProfile: { userId: 'creator-a' } },
         { id: 'app-b', influencerProfile: { userId: 'creator-b' } },
@@ -71,6 +72,29 @@ describe('Campaign editing and soft deletion', () => {
     await service.delete('campaign');
     expect(tx.campaign.update).not.toHaveBeenCalled();
     expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('completes the campaign and closes recruitment when all collaborations are resolved', async () => {
+    tx.campaign.findUnique.mockResolvedValue({ ...original, status: CampaignStatus.ACTIVE });
+    tx.campaignParticipant.findMany.mockResolvedValueOnce([
+      { status: 'PARTICIPANT_COMPLETED' }, { status: 'PARTICIPANT_CANCELLED' },
+    ]);
+    const result = await service.complete('campaign');
+    expect(result).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(Date), applicationsClosedAt: expect.any(Date) });
+    expect(tx.campaignOffer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { campaignId: 'campaign', status: 'PENDING' }, data: { status: 'CANCELLED', respondedAt: expect.any(Date) },
+    }));
+    expect(outbox.enqueue).toHaveBeenCalledWith(tx, OUTBOX_EVENTS.CAMPAIGN_COMPLETED, 'campaign', expect.anything());
+  });
+
+  it('leaves active collaborations and pending offers intact when completion is premature', async () => {
+    tx.campaign.findUnique.mockResolvedValue({ ...original, status: CampaignStatus.ACTIVE });
+    tx.campaignParticipant.findMany.mockResolvedValueOnce([
+      { status: 'PARTICIPANT_COMPLETED' }, { status: 'CONFIRMED' },
+    ]);
+    await expect(service.complete('campaign')).rejects.toThrow('remaining collaborations');
+    expect(tx.campaign.update).not.toHaveBeenCalled();
+    expect(tx.campaignOffer.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects edits to deleted campaigns', async () => {

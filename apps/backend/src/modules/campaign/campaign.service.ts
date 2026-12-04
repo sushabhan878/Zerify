@@ -264,7 +264,7 @@ export class CampaignService {
       throw new BadRequestException('Title and description are required to publish');
     }
 
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.OPEN, {
+    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.OPEN, campaign.status, {
       publishedAt: new Date(),
     });
   }
@@ -280,7 +280,7 @@ export class CampaignService {
     }
 
 
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.PAUSED);
+    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.PAUSED, campaign.status);
   }
 
   async closeApplications(campaignId: string) {
@@ -290,7 +290,7 @@ export class CampaignService {
     }
 
     if (campaign.status === CampaignStatus.DELETED) throw new BadRequestException('Campaign has been deleted');
-    return this.repository.updateCampaignStatus(campaignId, campaign.status, {
+    return this.repository.updateCampaignStatus(campaignId, campaign.status, campaign.status, {
       applicationsClosedAt: new Date(),
     });
   }
@@ -306,7 +306,7 @@ export class CampaignService {
       throw new BadRequestException('Cannot cancel a completed campaign');
     }
 
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.CANCELLED, {
+    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.CANCELLED, campaign.status, {
       cancelledAt: new Date(),
     });
   }

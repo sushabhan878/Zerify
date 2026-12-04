@@ -49,7 +49,9 @@ export class OfferService {
     }
 
     // Verify requesting user owns the campaign
-    if (application.campaign.status === CampaignStatus.DELETED) throw new BadRequestException('Campaign has been deleted');
+    if (['DELETED', 'CANCELLED', 'COMPLETED'].includes(application.campaign.status)) {
+      throw new BadRequestException('This campaign is closed to new offers');
+    }
     if (application.campaign.brandProfile.userId !== userId) {
       throw new ForbiddenException('Only the campaign owner can send offers');
     }

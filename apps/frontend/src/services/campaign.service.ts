@@ -130,6 +130,10 @@ export const CampaignService = {
     });
   },
 
+  async completeCampaign(id: string): Promise<CampaignItem> {
+    return apiRequest(`/campaigns/${id}/complete`, { method: 'POST' });
+  },
+
   async startCampaign(id: string): Promise<CampaignItem> {
     return apiRequest(`/campaigns/${id}/start`, {
       method: 'POST',

@@ -2,20 +2,21 @@
 
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { CampaignItem, CampaignService } from '@/services/campaign.service';
 import { useToast } from '@/components/ui/Toast';
 import CreateCampaignWizard from './CreateCampaignWizard';
 
-export default function CampaignActions({ campaign, onUpdated, onDeleted }: {
+export default function CampaignActions({ campaign, canComplete, onUpdated, onDeleted }: {
   campaign: CampaignItem;
+  canComplete?: boolean;
   onUpdated: () => void;
   onDeleted: () => void;
 }) {
   const { toastError, toastSuccess } = useToast();
   const [editing, setEditing] = useState<CampaignItem | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState<'edit' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'edit' | 'delete' | 'complete' | null>(null);
   const baseButtonClass =
     'px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 sm:gap-2 transition-all duration-200 hover:scale-[1.03] active:scale-95 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 cursor-pointer shadow-md';
 
@@ -38,10 +39,30 @@ export default function CampaignActions({ campaign, onUpdated, onDeleted }: {
     finally { setBusy(null); }
   };
 
+  const complete = async () => {
+    if (busy || !window.confirm('Complete this campaign and close remaining applications and pending offers?')) return;
+    setBusy('complete');
+    try {
+      await CampaignService.completeCampaign(campaign.id);
+      toastSuccess('Campaign completed.');
+      onUpdated();
+    } catch (error) {
+      toastError(error instanceof Error ? error.message : 'Could not complete campaign');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (campaign.status === 'DELETED') return <span className="text-xs text-rose-300">Campaign deleted</span>;
 
   return (
     <div className="flex items-center gap-3 sm:gap-3.5" onClick={(event) => event.stopPropagation()}>
+      {canComplete && (
+        <button type="button" disabled={Boolean(busy)} onClick={() => void complete()} className={`${baseButtonClass} bg-emerald-700 text-white hover:bg-emerald-600`}>
+          {busy === 'complete' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+          Complete campaign
+        </button>
+      )}
       {!['COMPLETED', 'CANCELLED'].includes(campaign.status) && (
         <button
           type="button"

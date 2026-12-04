@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   Campaign,
@@ -169,14 +169,18 @@ export class CampaignRepository {
     });
   }
 
-  async updateCampaignStatus(id: string, status: CampaignStatus, extraData: Prisma.CampaignUpdateInput = {}) {
-    return this.prisma.campaign.update({
-      where: { id, status: { not: CampaignStatus.DELETED } },
-      data: {
-        status,
-        ...extraData,
-      },
-    });
+  async updateCampaignStatus(id: string, status: CampaignStatus, previousStatus: CampaignStatus, extraData: Prisma.CampaignUpdateInput = {}) {
+    try {
+      return await this.prisma.campaign.update({
+        where: { id, status: previousStatus },
+        data: { status, ...extraData },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('The campaign changed. Refresh before trying again.');
+      }
+      throw error;
+    }
   }
 
   async deleteCampaign(id: string) {
