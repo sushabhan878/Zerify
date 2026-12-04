@@ -189,3 +189,22 @@ test('collaboration payment UI uses recorded payouts and does not infer them fro
   assert.match(populated, /₹400.*Processing/);
   assert.match(populated, /\$50.*Paid/);
 });
+
+test('workspace setup presents the creator path and omits completed setup reminders', () => {
+  let progress = { role: 'INFLUENCER', profileReady: true, socialConnected: false, firstApplicationSubmitted: false };
+  const { default: Checklist } = compileTsModule(
+    path.join(frontendSrc, 'components/onboarding/OnboardingChecklist.tsx'),
+    {
+      'next/link': ({ children, ...props }) => React.createElement('a', props, children),
+      '@/hooks/useApiQuery': { useApiQuery: () => ({ data: progress }) },
+    },
+  );
+  const checklist = require('react-dom/server').renderToStaticMarkup(React.createElement(Checklist));
+  assert.match(checklist, /1 of 3/);
+  assert.match(checklist, /\/dashboard\/settings#social/);
+  assert.doesNotMatch(checklist, /Publish your first campaign/);
+
+  progress = { role: 'BRAND', profileReady: true, firstCampaignPublished: true };
+  const reminder = require('react-dom/server').renderToStaticMarkup(React.createElement(Checklist, { compact: true }));
+  assert.equal(reminder, '');
+});

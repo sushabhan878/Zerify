@@ -35,6 +35,8 @@ async function bootstrap() {
   app.set('trust proxy', proxyHops || false);
   const limits = authRateLimits();
   app.use('/api/v1/auth/send-verification-otp', limits.sendOtp);
+  app.use('/api/v1/auth/password-reset/request', limits.requestPasswordReset);
+  app.use('/api/v1/auth/password-reset/complete', limits.completePasswordReset);
   app.use('/api/v1/auth/verify-otp', limits.verifyOtp);
   app.use(['/api/v1/auth/login', '/api/v1/auth/brand/login', '/api/v1/auth/influencer/login', '/api/v1/auth/google'], limits.login);
   app.use('/api/v1/vip-access', limits.vipAccess);

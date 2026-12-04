@@ -1,5 +1,8 @@
-import { Controller, Post, Body, Get, Query, Res, UseGuards, Req } from '@nestjs/common';
+import { Controller, Post, HttpCode, Body, Get, Query, Res, UseGuards, Req } from '@nestjs/common';
 import { Response } from 'express';
+import { CompletePasswordResetDto, RequestPasswordResetDto } from './dto/password-recovery.dto';
+import { PasswordRecoveryService } from './password-recovery.service';
+import { OnboardingService } from './onboarding.service';
 import { AuthService } from './auth.service';
 import { SocialService } from '../social/social.service';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -18,7 +21,23 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly socialService: SocialService,
+    private readonly passwordRecovery: PasswordRecoveryService,
+    private readonly onboarding: OnboardingService,
   ) {}
+
+  @Post('password-reset/request')
+  @HttpCode(202)
+  @ApiOperation({ summary: 'Request a password reset email' })
+  requestPasswordReset(@Body() dto: RequestPasswordResetDto) {
+    return this.passwordRecovery.request(dto.email);
+  }
+
+  @Post('password-reset/complete')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Set a new password using a single-use recovery link' })
+  completePasswordReset(@Body() dto: CompletePasswordResetDto) {
+    return this.passwordRecovery.complete(dto.token, dto.password);
+  }
 
   // Email Verification Endpoints
   @Post('send-verification-otp')
@@ -174,6 +193,14 @@ export class AuthController {
         `${frontendBaseUrl}/login?error=${encodeURIComponent(err.message || 'Google authentication error')}`,
       );
     }
+  }
+
+  @Get('onboarding/progress')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read progress towards a first campaign or application' })
+  getOnboardingProgress(@Req() req: any) {
+    return this.onboarding.progress(req.user.id, req.user.role);
   }
 
   @Get('me')
