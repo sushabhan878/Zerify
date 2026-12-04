@@ -9,18 +9,19 @@ import successAnimation from '../../../../public/kOr3pk2jUY.json';
 
 interface RegisterSuccessScreenProps {
   role: 'BRAND' | 'INFLUENCER';
+  destination: string;
 }
 
-export default function RegisterSuccessScreen({ role }: RegisterSuccessScreenProps) {
+export default function RegisterSuccessScreen({ role, destination }: RegisterSuccessScreenProps) {
   const router = useRouter();
 
   useEffect(() => {
-    // Automatically redirect to the dashboard after brief animation
+    // Allow the confirmation to be read before continuing.
     const timer = setTimeout(() => {
-      router.replace('/dashboard');
+      router.replace(destination);
     }, 1800);
     return () => clearTimeout(timer);
-  }, [router]);
+  }, [destination, router]);
 
   return (
     <motion.div
@@ -59,7 +60,7 @@ export default function RegisterSuccessScreen({ role }: RegisterSuccessScreenPro
         {/* Redirecting indicator */}
         <div className="flex items-center justify-center gap-2 text-xs text-purple-300 light:text-purple-600 font-medium pt-1">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400 light:text-purple-600" />
-          <span>Redirecting to your dashboard...</span>
+          <span>Opening your workspace…</span>
         </div>
       </div>
 
@@ -67,10 +68,10 @@ export default function RegisterSuccessScreen({ role }: RegisterSuccessScreenPro
       <div className="pt-2 flex items-center justify-center">
         <button
           type="button"
-          onClick={() => router.replace('/dashboard')}
+          onClick={() => router.replace(destination)}
           className="group relative inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 text-white keep-white font-bold text-xs shadow-xl shadow-purple-600/30 hover:shadow-purple-600/50 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 overflow-hidden cursor-pointer"
         >
-          <span className="relative z-10 text-white keep-white">Go to Dashboard Now</span>
+          <span className="relative z-10 text-white keep-white">Continue</span>
           <ArrowRight className="relative z-10 w-4 h-4 group-hover:translate-x-1 transition-transform text-white keep-white" />
           <div className="absolute inset-0 bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
         </button>

@@ -2,6 +2,7 @@ import { Controller, Post, HttpCode, Body, Get, Query, Res, UseGuards, Req } fro
 import { Response } from 'express';
 import { CompletePasswordResetDto, RequestPasswordResetDto } from './dto/password-recovery.dto';
 import { PasswordRecoveryService } from './password-recovery.service';
+import { OnboardingService } from './onboarding.service';
 import { AuthService } from './auth.service';
 import { SocialService } from '../social/social.service';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -21,6 +22,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly socialService: SocialService,
     private readonly passwordRecovery: PasswordRecoveryService,
+    private readonly onboarding: OnboardingService,
   ) {}
 
   @Post('password-reset/request')
@@ -191,6 +193,14 @@ export class AuthController {
         `${frontendBaseUrl}/login?error=${encodeURIComponent(err.message || 'Google authentication error')}`,
       );
     }
+  }
+
+  @Get('onboarding/progress')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read progress towards a first campaign or application' })
+  getOnboardingProgress(@Req() req: any) {
+    return this.onboarding.progress(req.user.id, req.user.role);
   }
 
   @Get('me')
