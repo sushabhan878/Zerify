@@ -45,3 +45,24 @@ describe('campaign review ownership', () => {
     expect(prisma.campaign.findUnique).not.toHaveBeenCalled();
   });
 });
+
+it('returns submitted brand reviews with public fields and an authoritative summary', async () => {
+  const prisma = {
+    campaignReview: {
+      aggregate: jest.fn().mockResolvedValue({ _avg: { overallRating: 4.5 }, _count: { id: 32 } }),
+      findMany: jest.fn().mockResolvedValue([
+        { id: 'review', overallRating: 4, comment: 'Clear communication', submittedAt: null, reviewerBrand: { companyName: 'Studio' } },
+      ]),
+    },
+  };
+  const service = new ReviewService(prisma as any);
+  await expect(service.getInfluencerReviews('creator-profile')).resolves.toEqual({
+    averageRating: 4.5,
+    totalReviews: 32,
+    reviews: [{ id: 'review', overallRating: 4, comment: 'Clear communication', submittedAt: null, brandName: 'Studio' }],
+  });
+  const query = prisma.campaignReview.findMany.mock.calls[0][0];
+  expect(query.where).toEqual({ status: 'SUBMITTED', reviewType: 'BRAND_TO_INFLUENCER', revieweeInfluencerId: 'creator-profile' });
+  expect(query.select.reviewerBrand).toEqual({ select: { companyName: true } });
+  expect(query.select).not.toHaveProperty('reviewerUser');
+});

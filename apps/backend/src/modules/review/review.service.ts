@@ -209,10 +209,40 @@ export class ReviewService {
     };
   }
 
+  async getInfluencerReviews(influencerProfileId: string) {
+    const [summary, reviews] = await Promise.all([
+      this.getInfluencerAverageRating(influencerProfileId),
+      this.prisma.campaignReview.findMany({
+        where: {
+          revieweeInfluencerId: influencerProfileId,
+          reviewType: ReviewType.BRAND_TO_INFLUENCER,
+          status: CampaignReviewStatus.SUBMITTED,
+        },
+        orderBy: [{ submittedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+        take: 20,
+        select: {
+          id: true,
+          overallRating: true,
+          comment: true,
+          submittedAt: true,
+          reviewerBrand: { select: { companyName: true } },
+        },
+      }),
+    ]);
+    return {
+      ...summary,
+      reviews: reviews.map(({ reviewerBrand, ...review }) => ({
+        ...review,
+        brandName: reviewerBrand?.companyName ?? null,
+      })),
+    };
+  }
+
   async getInfluencerAverageRating(influencerProfileId: string) {
     const result = await this.prisma.campaignReview.aggregate({
       where: {
         revieweeInfluencerId: influencerProfileId,
+        reviewType: ReviewType.BRAND_TO_INFLUENCER,
         status: CampaignReviewStatus.SUBMITTED,
       },
       _avg: { overallRating: true },

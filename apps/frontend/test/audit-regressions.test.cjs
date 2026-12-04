@@ -139,3 +139,22 @@ test('Backend bootstrap main.ts does not configure an unrestricted wildcard CORS
   const mainTs = fs.readFileSync(path.join(backendSrc, 'main.ts'), 'utf8');
   assert.equal(/app\.enableCors\(\s*\)/.test(mainTs), false);
 });
+
+test('creator profile reviews display real results or an empty state', () => {
+  const { default: Reviews } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/brand-views/find-influencers/profile/ProfileReviews.tsx'),
+  );
+  const render = require('react-dom/server').renderToStaticMarkup;
+  const state = { isLoading: false, hasError: false };
+  assert.match(render(React.createElement(Reviews, state)), /no published brand reviews/);
+  const markup = render(React.createElement(Reviews, {
+    ...state,
+    data: {
+      averageRating: 4.5,
+      totalReviews: 1,
+      reviews: [{ id: 'review', brandName: 'Studio', overallRating: 4.5, comment: 'Clear communication' }],
+    },
+  }));
+  assert.match(markup, /4\.5 \(1\)/);
+  assert.match(markup, /Clear communication/);
+});
