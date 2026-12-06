@@ -7,6 +7,7 @@ import { SocialController } from './social.controller';
 import { SocialService } from './social.service';
 import { SocialRepository } from './social.repository';
 import { SocialGateway } from './social.gateway';
+import { SocialSyncScheduler } from './social-sync.scheduler';
 import {
   MetaProvider,
   InstagramProvider,
@@ -30,6 +31,7 @@ import {
   controllers: [SocialController],
   providers: [
     SocialService,
+    SocialSyncScheduler,
     SocialRepository,
     SocialGateway,
     MetaProvider,

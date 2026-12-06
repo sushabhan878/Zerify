@@ -2047,3 +2047,11 @@ model GstVerificationAttempt {
 }
 
 
+
+model SocialSchedulerLease {
+  name      String   @id
+  owner     String
+  expiresAt DateTime
+
+  @@map("social_scheduler_leases")
+}

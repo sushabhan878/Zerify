@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, BadRequestException, NotFoundException, ForbiddenException, InternalServerErrorException, Logger, Inject, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, InternalServerErrorException, Logger, Inject, Optional } from '@nestjs/common';
 import * as nodeCrypto from 'crypto';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { ReadCacheService } from '../../common/cache/read-cache.service';
@@ -16,7 +16,7 @@ import { encryptToken, decryptToken, generateOAuthState, verifyOAuthState, gener
 import { SocialAccountResponseDto } from './dto/social-account-response.dto';
 
 @Injectable()
-export class SocialService implements OnModuleInit {
+export class SocialService {
   private readonly logger = new Logger(SocialService.name);
 
   constructor(
@@ -31,36 +31,6 @@ export class SocialService implements OnModuleInit {
     private readonly socialGateway: SocialGateway,
     @Optional() @Inject(CACHE_MANAGER) private readonly cacheManager?: ReadCacheService,
   ) { }
-
-
-  private syncTimer?: ReturnType<typeof setInterval>;
-
-  onModuleInit() {
-    if (this.syncTimer) return;
-    this.logger.log('Initializing automated 15-minute background real-time sync timer for connected social accounts...');
-    this.syncTimer = setInterval(() => {
-      this.logger.log('Running automated background sync cycle for all connected accounts...');
-      this.syncAllConnectedAccounts().catch((err) => {
-        this.logger.error('Error during automated background sync cycle:', err);
-      });
-    }, 15 * 60 * 1000);
-    this.syncTimer.unref?.();
-  }
-
-  onModuleDestroy() {
-    if (this.syncTimer) clearInterval(this.syncTimer);
-    this.syncTimer = undefined;
-  }
-
-  async syncAllConnectedAccounts(): Promise<void> {
-    const accounts = await this.socialRepository.findAllConnectedAccounts();
-    for (const acc of accounts) {
-      if ((acc.customData as any)?.isDemo || acc.accessToken === 'initial_registration_token' || acc.accessToken === 'placeholder_token') continue;
-      this.syncAccountDetails(acc.id).catch((err) => {
-        this.logger.error(`Error syncing account ${acc.id}:`, err);
-      });
-    }
-  }
 
 
   private getBackendUrl(): string {
