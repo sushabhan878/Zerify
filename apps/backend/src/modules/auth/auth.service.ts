@@ -25,7 +25,6 @@ import { isProfessionalEmail } from '../../common/utils/email-domain.util';
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly googleClient: OAuth2Client;
-  private readonly otpAttempts = new Map<string, { count: number; lockedUntil: number }>();
 
   constructor(
     private readonly authRepository: AuthRepository,
@@ -76,15 +75,16 @@ export class AuthService {
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
     // Save or update verification record in database
-    await this.authRepository.upsertEmailVerification(cleanEmail, code, expiresAt);
+    const issued = await this.authRepository.issueEmailVerification(
+      cleanEmail, this.digestOtp(cleanEmail, code), expiresAt, new Date(expiresAt.getTime() - 60_000),
+    );
+    if (!issued) throw new BadRequestException('Please wait before requesting another verification code.');
 
     // Send email via Nodemailer / Resend
     const mailResult = await this.mailService.sendVerificationOtp(cleanEmail, code, dto.role);
 
     const isProduction = process.env.NODE_ENV === 'production';
     const exposeDevOtp = !isProduction && process.env.EXPOSE_DEV_OTP === 'true';
-
-    this.otpAttempts.delete(cleanEmail);
 
     if (!mailResult.success) {
       this.logger.error(`Failed to deliver OTP to ${cleanEmail}: ${mailResult.error}`);
@@ -119,50 +119,16 @@ export class AuthService {
     const cleanEmail = dto.email.trim().toLowerCase();
     const cleanCode = dto.code.trim();
 
-    const attemptState = this.otpAttempts.get(cleanEmail);
-    if (attemptState && attemptState.lockedUntil > Date.now()) {
-      throw new BadRequestException('Too many failed verification attempts. Please request a new code.');
+    const verifiedAt = await this.authRepository.verifyEmailChallenge(
+      cleanEmail, this.digestOtp(cleanEmail, cleanCode), 5,
+    );
+    if (!verifiedAt) {
+      throw new BadRequestException('Invalid or expired code, or too many verification attempts.');
     }
-
-    const record = await this.authRepository.findEmailVerification(cleanEmail);
-    if (!record) {
-      throw new BadRequestException('No verification request found for this email. Please request a new code.');
-    }
-
-    if (new Date() > new Date(record.expiresAt)) {
-      this.otpAttempts.delete(cleanEmail);
-      throw new BadRequestException('The verification code has expired. Please request a new code.');
-    }
-
-    const expectedBuf = Buffer.from(String(record.code || ''), 'utf8');
-    const actualBuf = Buffer.from(cleanCode, 'utf8');
-    const matches =
-      expectedBuf.length === actualBuf.length && timingSafeEqual(expectedBuf, actualBuf);
-
-    if (!matches) {
-      if (this.otpAttempts.size > 5000) {
-        this.otpAttempts.clear();
-      }
-      const nextCount = (attemptState?.count ?? 0) + 1;
-      if (nextCount >= 5) {
-        this.otpAttempts.set(cleanEmail, {
-          count: nextCount,
-          lockedUntil: Date.now() + 10 * 60 * 1000,
-        });
-        await this.authRepository.deleteEmailVerification(cleanEmail);
-        throw new BadRequestException('Too many failed verification attempts. Please request a new code.');
-      }
-      this.otpAttempts.set(cleanEmail, { count: nextCount, lockedUntil: 0 });
-      throw new BadRequestException('Invalid verification code. Please check and try again.');
-    }
-
-    this.otpAttempts.delete(cleanEmail);
-    // Mark as verified
-    await this.authRepository.markEmailVerified(cleanEmail);
 
     const verificationToken = this.jwtService.sign(
-      { email: cleanEmail, isEmailVerified: true },
-      { expiresIn: '1h' },
+      { email: cleanEmail, purpose: 'email-registration', verifiedAt: verifiedAt.getTime() },
+      { expiresIn: '10m' },
     );
 
     return {
@@ -171,6 +137,29 @@ export class AuthService {
       verificationToken,
       message: 'Email verified successfully!',
     };
+  }
+
+  private assertRegistrationProof(
+    email: string,
+    token: string | undefined,
+    verification: Awaited<ReturnType<AuthRepository['findEmailVerification']>>,
+  ): void {
+    if (token && verification?.isVerified && verification.verifiedAt && verification.expiresAt.getTime() > Date.now()) {
+      try {
+        const proof = this.jwtService.verify(token);
+        if (proof.purpose === 'email-registration' && proof.email === email &&
+            proof.verifiedAt === verification.verifiedAt.getTime()) return;
+      } catch {
+        // Return the same response for missing, expired, or invalid proof.
+      }
+    }
+    throw new BadRequestException('Please verify your email address before creating an account.');
+  }
+
+  private digestOtp(email: string, code: string): string {
+    const secret = this.configService.get<string>('JWT_SECRET') || process.env.JWT_SECRET;
+    if (!secret?.trim()) throw new Error('JWT_SECRET must be configured');
+    return createHmac('sha256', secret).update(JSON.stringify(['email-otp', email, code])).digest('hex');
   }
 
   /**
@@ -188,9 +177,7 @@ export class AuthService {
 
     // Enforce that email has been verified
     const verification = await this.authRepository.findEmailVerification(cleanEmail);
-    if (!verification || !verification.isVerified || new Date(verification.expiresAt).getTime() <= Date.now()) {
-      throw new BadRequestException('Please verify your email address before creating an account.');
-    }
+    this.assertRegistrationProof(cleanEmail, dto.verificationToken, verification);
 
     const existingUser = await this.authRepository.findByEmail(cleanEmail);
     if (existingUser) {
@@ -232,9 +219,7 @@ export class AuthService {
 
     // Enforce that email has been verified
     const verification = await this.authRepository.findEmailVerification(cleanEmail);
-    if (!verification || !verification.isVerified || new Date(verification.expiresAt).getTime() <= Date.now()) {
-      throw new BadRequestException('Please verify your email address before creating an account.');
-    }
+    this.assertRegistrationProof(cleanEmail, dto.verificationToken, verification);
 
     const existingUser = await this.authRepository.findByEmail(cleanEmail);
     if (existingUser) {

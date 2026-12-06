@@ -33,21 +33,22 @@ describe('Auth, Billing, Currency, Upload, Mail & VIP Access Audit (Bugs 054, 05
   describe('AuthService OTP, P2002, OAuth state & Google expiry hardening (Bug 054)', () => {
     let repo: any;
     let authService: AuthService;
+    const jwt = new JwtService({ secret: 'auth-test-secret' });
 
     beforeEach(() => {
       repo = {
         findByEmail: jest.fn(),
         findById: jest.fn(),
         findEmailVerification: jest.fn(),
-        upsertEmailVerification: jest.fn(),
-        markEmailVerified: jest.fn(),
+        issueEmailVerification: jest.fn(),
+        verifyEmailChallenge: jest.fn(),
         deleteEmailVerification: jest.fn(),
         createBrandUser: jest.fn(),
         createInfluencerUser: jest.fn(),
       };
       authService = new AuthService(
         repo,
-        new JwtService({ secret: 'auth-test-secret' }),
+        jwt,
         { sendVerificationOtp: jest.fn().mockResolvedValue({ success: true }) } as any,
         new ConfigService({
           GOOGLE_CLIENT_ID: 'gid',
@@ -56,30 +57,32 @@ describe('Auth, Billing, Currency, Upload, Mail & VIP Access Audit (Bugs 054, 05
       );
     });
 
-    it('locks out OTP verification after excessive failed guesses using constant-time check', async () => {
-      repo.findEmailVerification.mockResolvedValue({
-        email: 'user@example.com',
-        code: '654321',
-        expiresAt: new Date(Date.now() + 300_000),
-        isVerified: false,
-      });
-
-      for (let i = 0; i < 5; i++) {
-        await expect(
-          authService.verifyOtp({ email: 'user@example.com', code: '000000' }),
-        ).rejects.toThrow(BadRequestException);
-      }
-
-      // Even submitting the real code after brute-force limit is locked out
+    it('delegates the attempt limit to persistent verification and never submits plaintext', async () => {
+      repo.verifyEmailChallenge.mockResolvedValue(false);
       await expect(
-        authService.verifyOtp({ email: 'user@example.com', code: '654321' }),
-      ).rejects.toThrow(/attempt|lock|expired/i);
+        authService.verifyOtp({ email: ' User@example.com ', code: '654321' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repo.verifyEmailChallenge).toHaveBeenCalledWith('user@example.com', expect.stringMatching(/^[a-f0-9]{64}$/), 5);
+    });
+
+    it('requires proof from the specific verified challenge before registering', async () => {
+      const email = 'brand@acme.com';
+      repo.findEmailVerification.mockResolvedValue({
+        isVerified: true, verifiedAt: new Date(200), expiresAt: new Date(Date.now() + 60_000),
+      });
+      const dto = { email, name: 'Acme', password: 'password123' };
+      await expect(authService.registerBrand(dto)).rejects.toThrow(/please verify/i);
+      await expect(authService.registerBrand({
+        ...dto, verificationToken: jwt.sign({ email, purpose: 'email-registration', verifiedAt: 100 }),
+      })).rejects.toThrow(/please verify/i);
+      expect(repo.createBrandUser).not.toHaveBeenCalled();
     });
 
     it('maps Prisma P2002 race on brand registration to ConflictException instead of 500', async () => {
       repo.findByEmail.mockResolvedValue(null);
       repo.findEmailVerification.mockResolvedValue({
         email: 'brand@acme.com',
+        verifiedAt: new Date(100),
         isVerified: true,
         expiresAt: new Date(Date.now() + 60_000),
       });
@@ -88,6 +91,7 @@ describe('Auth, Billing, Currency, Upload, Mail & VIP Access Audit (Bugs 054, 05
       await expect(
         authService.registerBrand({
           email: 'brand@acme.com',
+          verificationToken: jwt.sign({ email: 'brand@acme.com', purpose: 'email-registration', verifiedAt: 100 }),
           password: 'password123',
           name: 'Acme Brand',
         }),
