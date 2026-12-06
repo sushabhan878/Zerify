@@ -54,15 +54,15 @@ jobs:
           POSTGRES_PASSWORD: zerify_ci
           POSTGRES_DB: zerify_ci
         ports:
-          - 5432/tcp
+          - '5432:5432'
         options: >-
           --health-cmd "pg_isready -U zerify_ci -d zerify_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     env:
-      DATABASE_URL: postgresql://zerify_ci:zerify_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zerify_ci
-      ZERIFY_INTEGRATION_DATABASE_URL: postgresql://zerify_ci:zerify_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zerify_ci?schema=integration
+      DATABASE_URL: postgresql://zerify_ci:zerify_ci@127.0.0.1:5432/zerify_ci
+      ZERIFY_INTEGRATION_DATABASE_URL: postgresql://zerify_ci:zerify_ci@127.0.0.1:5432/zerify_ci?schema=integration
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
