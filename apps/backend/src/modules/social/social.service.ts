@@ -12,7 +12,7 @@ import { LinkedinProvider } from './providers/linkedin/linkedin.provider';
 import { TwitterProvider } from './providers/twitter/twitter.provider';
 import { ThreadsProvider } from './providers/threads/threads.provider';
 import { SocialPlatform } from '@prisma/client';
-import { encryptToken, decryptToken, generateOAuthState, verifyOAuthState, generatePkcePair, requireSocialEncryptionSecret } from './utils/crypto.util';
+import { encryptToken, decryptToken, generateOAuthState, verifyOAuthState, generatePkcePair } from './utils/crypto.util';
 import { SocialAccountResponseDto } from './dto/social-account-response.dto';
 
 @Injectable()
@@ -36,7 +36,6 @@ export class SocialService implements OnModuleInit {
   private syncTimer?: ReturnType<typeof setInterval>;
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'production') requireSocialEncryptionSecret();
     if (this.syncTimer) return;
     this.logger.log('Initializing automated 15-minute background real-time sync timer for connected social accounts...');
     this.syncTimer = setInterval(() => {
