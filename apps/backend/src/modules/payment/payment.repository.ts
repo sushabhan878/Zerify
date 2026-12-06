@@ -196,7 +196,7 @@ export class PaymentRepository {
     // never hits P2002 + 25P02 aborted-transaction errors.
     if (typeof (client as any).$queryRaw === 'function') {
       const lockKey = `fa:${params.ownerType}:${params.ownerId ?? ''}:${params.accountType}:${params.currency}`;
-      await (client as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await (client as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
     }
 
     const existing = await client.financialAccount.findFirst({
