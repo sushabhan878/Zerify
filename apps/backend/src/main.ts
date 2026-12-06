@@ -13,7 +13,9 @@ import { jsonInteger } from './common/json-integer';
 };
 
 async function bootstrap() {
+  const logger = new Logger('Bootstrap');
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.enableShutdownHooks();
 
   // Raw-body capture: webhook signature verification (TRD §43) must see the
   // exact bytes the provider signed, so JSON bodies are preserved verbatim
@@ -58,11 +60,24 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.PORT || 4000;
-  await app.listen(port);
-  new Logger('Bootstrap').log(
-    `Zerify Backend API is running on http://localhost:${port}/api/v1`,
-  );
+  const port = Number(process.env.PORT) || 4000;
+  try {
+    await app.listen(port);
+    logger.log(`Zerify Backend API is running on http://localhost:${port}/api/v1`);
+  } catch (err: any) {
+    if (err?.code === 'EADDRINUSE') {
+      logger.error(
+        `Port ${port} is already in use by another process. Stop the process listening on port ${port}, run "npm run dev:fresh", or start with a different PORT env variable.`,
+      );
+    } else {
+      logger.error(`Failed to start Zerify Backend API on port ${port}`, err?.stack || err);
+    }
+    await app.close().catch(() => undefined);
+    process.exit(1);
+  }
 }
 
-bootstrap();
+bootstrap().catch((err) => {
+  new Logger('Bootstrap').error('Fatal error during backend bootstrap', err?.stack || err);
+  process.exit(1);
+});
