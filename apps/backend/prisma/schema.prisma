@@ -14,6 +14,14 @@ enum UserRole {
   INFLUENCER
 }
 
+model RevokedSession {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("revoked_sessions")
+}
+
 model User {
   id             String             @id @default(uuid())
   email          String             @unique
@@ -2044,14 +2052,4 @@ model GstVerificationAttempt {
   @@index([gstRegistrationId])
   @@index([status])
   @@map("gst_verification_attempts")
-}
-
-
-
-model RevokedSession {
-  id        String   @id
-  expiresAt DateTime
-
-  @@index([expiresAt])
-  @@map("revoked_sessions")
 }
