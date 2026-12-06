@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, BadRequestException, NotFoundException, ForbiddenException, InternalServerErrorException, Logger, Inject, Optional } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy, BadRequestException, NotFoundException, ForbiddenException, InternalServerErrorException, Logger, Inject, Optional } from '@nestjs/common';
 import * as nodeCrypto from 'crypto';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { ReadCacheService } from '../../common/cache/read-cache.service';
@@ -16,7 +16,7 @@ import { encryptToken, decryptToken, generateOAuthState, verifyOAuthState, gener
 import { SocialAccountResponseDto } from './dto/social-account-response.dto';
 
 @Injectable()
-export class SocialService implements OnModuleInit {
+export class SocialService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SocialService.name);
 
   constructor(
