@@ -2053,3 +2053,5 @@ model GstVerificationAttempt {
   @@index([status])
   @@map("gst_verification_attempts")
 }
+
+
