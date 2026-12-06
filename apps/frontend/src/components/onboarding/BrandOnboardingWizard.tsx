@@ -20,12 +20,10 @@ export default function BrandOnboardingWizard() {
 
   const fetchProfile = async (silent = false) => {
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/profile`, {
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
       });
 
@@ -83,13 +81,11 @@ export default function BrandOnboardingWizard() {
 
   const completeOnboarding = async () => {
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       await fetch(`${apiUrl}/brand/onboarding/complete`, {
         method: 'POST',
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
       });
     } catch (e) {

@@ -1,3 +1,5 @@
+import { PrismaService } from '../../database/prisma.service';
+import { expireRealtimeConnection, verifyRealtimeTicket } from '../auth/realtime-ticket';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -62,6 +64,7 @@ export class MessagingGateway
     private readonly messageService: MessageService,
     private readonly presence: PresenceService,
     private readonly broadcaster: MessagingBroadcaster,
+    private readonly prisma?: PrismaService,
   ) {}
 
   afterInit(): void {
@@ -81,9 +84,7 @@ export class MessagingGateway
         return this.reject(client, MESSAGING_ERRORS.UNAUTHORIZED);
       }
 
-      const payload = await this.jwtService.verifyAsync<{ sub: string }>(token, {
-        algorithms: ['HS256'], ignoreExpiration: false,
-      });
+      const payload = await verifyRealtimeTicket(this.jwtService, token, this.prisma);
 
       if (!payload?.sub) {
         return this.reject(client, MESSAGING_ERRORS.UNAUTHORIZED);
@@ -98,6 +99,7 @@ export class MessagingGateway
       }
 
       const socketUser: SocketUser = { id: user.id, name: user.name, role: user.role };
+      expireRealtimeConnection(client, payload);
       client.data.user = socketUser;
       client.data.conversationIds = new Set<string>();
 

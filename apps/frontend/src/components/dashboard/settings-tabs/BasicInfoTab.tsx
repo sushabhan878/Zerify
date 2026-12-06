@@ -73,11 +73,7 @@ export default function BasicInfoTab({
   useEffect(() => {
     async function loadProfile() {
       try {
-        const token = localStorage.getItem('zerify_token');
         const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
 
         const res = await fetch(`${apiUrl}/influencer/profile`, { headers });
         if (res.ok) {
@@ -120,11 +116,7 @@ export default function BasicInfoTab({
       const formData = new FormData();
       formData.append('file', file);
 
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/file-upload/upload`, {
         method: 'POST',
@@ -169,13 +161,9 @@ export default function BasicInfoTab({
     };
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/influencer/profile`, {
         method: 'PUT',

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:cache": "node --test test/cache.test.cjs test/cache-components.test.cjs",
-    "test": "node --test test/cache.test.cjs test/cache-components.test.cjs test/audit-regressions.test.cjs"
+    "test": "node --test test/cache.test.cjs test/cache-components.test.cjs test/audit-regressions.test.cjs test/browser-session.test.cjs"
   },
   "dependencies": {
     "@cashfreepayments/cashfree-js": "^1.0.7",

@@ -84,10 +84,8 @@ export default function LinkPayoutCredentialsModal({
 
     setIsSubmitting(true);
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
 
       const accountLast4 = accountNumber.replace(/\D/g, '').slice(-4);

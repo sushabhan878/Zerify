@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { AuthRepository } from './auth.repository';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -216,7 +216,7 @@ export class AuthService {
     await this.authRepository.deleteEmailVerification(cleanEmail);
 
     const payload = { sub: user.id, email: user.email, role: user.role };
-    const accessToken = this.jwtService.sign(payload);
+    const accessToken = this.jwtService.sign(payload, { jwtid: randomUUID() });
 
     return {
       accessToken,
@@ -260,7 +260,7 @@ export class AuthService {
     await this.authRepository.deleteEmailVerification(cleanEmail);
 
     const payload = { sub: user.id, email: user.email, role: user.role };
-    const accessToken = this.jwtService.sign(payload);
+    const accessToken = this.jwtService.sign(payload, { jwtid: randomUUID() });
 
     return {
       accessToken,
@@ -278,7 +278,7 @@ export class AuthService {
     }
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
-      accessToken: this.jwtService.sign(payload),
+      accessToken: this.jwtService.sign(payload, { jwtid: randomUUID() }),
       user: this.sanitizeUser(user),
     };
   }
@@ -293,7 +293,7 @@ export class AuthService {
     }
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
-      accessToken: this.jwtService.sign(payload),
+      accessToken: this.jwtService.sign(payload, { jwtid: randomUUID() }),
       user: this.sanitizeUser(user),
     };
   }
@@ -305,7 +305,7 @@ export class AuthService {
     const user = await this.validateCredentials(dto);
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
-      accessToken: this.jwtService.sign(payload),
+      accessToken: this.jwtService.sign(payload, { jwtid: randomUUID() }),
       user: this.sanitizeUser(user),
     };
   }
@@ -361,7 +361,7 @@ export class AuthService {
       return {
         success: true,
         isNewUser: false,
-        accessToken: this.jwtService.sign(payload),
+        accessToken: this.jwtService.sign(payload, { jwtid: randomUUID() }),
         user: this.sanitizeUser(user),
       };
     }
@@ -408,7 +408,7 @@ export class AuthService {
     return {
       success: true,
       isNewUser: true,
-      accessToken: this.jwtService.sign(payload),
+      accessToken: this.jwtService.sign(payload, { jwtid: randomUUID() }),
       user: this.sanitizeUser(user),
     };
   }

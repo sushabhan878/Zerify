@@ -27,21 +27,14 @@ export interface BrandPartnerResponse {
 
 export const NetworkService = {
   async getMyNetwork(): Promise<BrandPartnerResponse[]> {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
-    const response = await axios.get(`${API_BASE}/influencer/my-network`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const response = await axios.get(`${API_BASE}/influencer/my-network`);
     return response.data;
   },
 
   async updateRelationshipTag(partnerId: string, tag: 'PREFERRED' | 'REPEAT_SPONSOR' | 'COMPLETED') {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
     const response = await axios.put(
       `${API_BASE}/influencer/my-network/${partnerId}/tag`,
       { tag },
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      },
     );
     return response.data;
   },

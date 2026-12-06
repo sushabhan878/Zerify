@@ -1,5 +1,8 @@
 import { Controller, Post, Body, Get, Query, Res, UseGuards, Req } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
+import { JwtService } from '@nestjs/jwt';
+import { AuthRepository } from './auth.repository';
+import { JwtPayload } from './strategies/jwt.strategy';
 import { AuthService } from './auth.service';
 import { SocialService } from '../social/social.service';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -18,6 +21,8 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly socialService: SocialService,
+    private readonly authRepository: AuthRepository,
+    private readonly jwtService: JwtService,
   ) {}
 
   // Email Verification Endpoints
@@ -174,6 +179,26 @@ export class AuthController {
         `${frontendBaseUrl}/login?error=${encodeURIComponent(err.message || 'Google authentication error')}`,
       );
     }
+  }
+
+  @Post('logout')
+  @UseGuards(JwtAuthGuard)
+  async logout(@Req() req: Request & { sessionClaims: JwtPayload }) {
+    const { jti, exp } = req.sessionClaims;
+    if (jti && exp) await this.authRepository.revokeSession(jti, new Date(exp * 1000));
+    return { success: true };
+  }
+
+  @Post('realtime-ticket')
+  @UseGuards(JwtAuthGuard)
+  async realtimeTicket(@Req() req: Request & { sessionClaims: JwtPayload }) {
+    const { sub, jti } = req.sessionClaims;
+    return {
+      token: this.jwtService.sign({ sub, sessionId: jti }, {
+        audience: 'zerify-realtime',
+        expiresIn: '1m',
+      }),
+    };
   }
 
   @Get('me')

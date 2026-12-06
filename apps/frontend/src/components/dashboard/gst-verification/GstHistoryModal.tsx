@@ -37,14 +37,12 @@ export default function GstHistoryModal({
       setLoading(true);
       setError(null);
       try {
-        const token = localStorage.getItem('zerify_token');
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
         const res = await fetch(
           `${apiUrl}/billing-profiles/${profileId}/gst-registrations/${registrationId}/history`,
           {
             headers: {
-              Authorization: token ? `Bearer ${token}` : '',
             },
           },
         );

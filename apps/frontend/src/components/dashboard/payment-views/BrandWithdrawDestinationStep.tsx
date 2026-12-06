@@ -1,5 +1,6 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import {
@@ -77,11 +78,10 @@ export default function BrandWithdrawDestinationStep({
 
   // Fetch saved destinations on mount
   useEffect(() => {
-    const token = localStorage.getItem('zerify_token');
+    const token = browserSessionScope();
     if (!token) return;
 
     fetch(`${apiUrl}/wallet`, {
-      headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -173,10 +173,8 @@ export default function BrandWithdrawDestinationStep({
 
     setIsSubmitting(true);
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
 
       const payload: Record<string, any> = {

@@ -134,9 +134,7 @@ export default function SingleSocialAccountsCard({
       );
       setAccounts(updated);
 
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch(`${apiUrl}/influencer/social-accounts`, {
         method: 'PUT',
@@ -168,9 +166,7 @@ export default function SingleSocialAccountsCard({
     if (!targetId) return;
     setSyncingId(acc.id);
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       await fetch(`${apiUrl}/social/accounts/${targetId}/sync`, {
         method: 'POST',
@@ -272,11 +268,7 @@ export default function SingleSocialAccountsCard({
     }
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       let endpoint = `${apiUrl}/social/meta/login`;
       if (platformId === 'instagram') {
@@ -339,11 +331,7 @@ export default function SingleSocialAccountsCard({
     if (acc.connected) {
       setConnectingId(acc.id);
       try {
-        const token = localStorage.getItem('zerify_token');
         const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
 
         const deleteId = acc.dbId || acc.platformUserId || acc.id;
 

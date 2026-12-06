@@ -212,13 +212,11 @@ export default function BrandCompanyInfoTab({ initialData, onSaveSuccess }: Bran
       const formData = new FormData();
       formData.append('file', file);
 
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/file-upload/upload`, {
         method: 'POST',
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: formData,
       });
@@ -253,14 +251,12 @@ export default function BrandCompanyInfoTab({ initialData, onSaveSuccess }: Bran
     setSaving(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/company-info`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({
           companyName,

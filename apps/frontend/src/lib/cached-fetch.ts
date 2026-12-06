@@ -57,6 +57,10 @@ export async function cachedFetch(
   const method = (
     init.method || (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
+  const proxied = apiPath === '/api/backend' && url.origin === window.location.origin;
+  if (proxied && path.startsWith('/auth/') && method !== 'GET') {
+    return globalThis.fetch(input, init);
+  }
   const callerSignal =
     init.signal !== undefined
       ? init.signal
@@ -73,6 +77,7 @@ export async function cachedFetch(
       ? readPolicy(path)
       : undefined;
   const expectedAuth = (() => {
+    if (proxied) return "";
     try {
       const token =
         localStorage.getItem("zerify_token") || localStorage.getItem("token");
@@ -81,12 +86,15 @@ export async function cachedFetch(
       return "";
     }
   })();
+  const cookieAuthenticated = proxied && session.authenticated &&
+    (init.credentials ?? (input instanceof Request ? input.credentials : 'same-origin')) !== 'omit' &&
+    !headers.has('Authorization');
   // A caller with an explicit different credential must never share this session's results.
   const canCache =
     policy &&
     !callerSignal &&
     init.cache !== "no-store" &&
-    (policy.public ||
+    (policy.public || cookieAuthenticated ||
       Boolean(
         session.authenticated &&
         expectedAuth &&
@@ -117,8 +125,7 @@ export async function cachedFetch(
   const reportSessionExpiry = (response: Response) => {
     if (
       response.status === 401 &&
-      expectedAuth &&
-      headers.get("Authorization") === expectedAuth
+      (cookieAuthenticated || (expectedAuth && headers.get("Authorization") === expectedAuth))
     )
       window.dispatchEvent(new Event("zerify_session_expired"));
     return response;
@@ -154,7 +161,7 @@ export async function cachedFetch(
     session.scope,
     policy.group,
     `${url.pathname}${url.search}`,
-    headers.has("Authorization") ? "authenticated" : "anonymous",
+    (cookieAuthenticated || headers.has("Authorization")) ? "authenticated" : "anonymous",
     init.credentials || "same-origin",
     headers.get("Accept") || "",
     headers.get("Accept-Language") || "",

@@ -112,10 +112,8 @@ export default function CampaignPitchModal({
       // If not in cache, silently fetch from API
       if (!socialAccountId) {
         try {
-          const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
           const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
           const res = await fetch(`${apiUrl}/social/accounts`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
           });
           if (res.ok) {
             const data = await res.json();

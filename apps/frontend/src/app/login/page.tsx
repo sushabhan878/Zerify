@@ -1,5 +1,6 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -16,7 +17,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     try {
-      const storedToken = localStorage.getItem('zerify_token');
+      const storedToken = browserSessionScope();
       const storedUser = localStorage.getItem('zerify_user');
 
       if (storedToken && storedUser) {

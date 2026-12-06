@@ -81,13 +81,11 @@ export default function ProfileAnalytics({ creator }: ProfileAnalyticsProps) {
     let isMounted = true;
     async function loadDbDemographics() {
       try {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
         const res = await fetch(`${apiUrl}/influencer/discovery`, {
           headers: {
             'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
         });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useCallback } from 'react';
 import { FileText, Plus, AlertCircle, Loader2, Sparkles, MapPin, CheckCircle2 } from 'lucide-react';
@@ -44,7 +45,7 @@ export default function GstVerificationManager() {
   const [mismatchTarget, setMismatchTarget] = useState<GstRegistration | null>(null);
   const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : '';
+  const token = browserSessionScope();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
   const cleanGstin = gstinInput.trim().replace(/[\s-]/g, '').toUpperCase();
@@ -54,9 +55,7 @@ export default function GstVerificationManager() {
 
   const fetchProfile = useCallback(async () => {
     try {
-      const res = await fetch(`${apiUrl}/billing-profiles/default`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
-      });
+      const res = await fetch(`${apiUrl}/billing-profiles/default`);
       if (res.ok) {
         const data = await res.json();
         setProfile(data);
@@ -89,7 +88,6 @@ export default function GstVerificationManager() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({ gstin: cleanGstin, businessName, autoVerify: true }),
       });
@@ -121,7 +119,6 @@ export default function GstVerificationManager() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({}),
       });
@@ -154,7 +151,6 @@ export default function GstVerificationManager() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({ acceptProviderName, updatedBusinessName: updatedName }),
       },
@@ -172,7 +168,6 @@ export default function GstVerificationManager() {
     try {
       const res = await fetch(`${apiUrl}/billing-profiles/${profile.id}/gst-registrations/${regId}`, {
         method: 'DELETE',
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
       });
       if (res.ok) {
         await fetchProfile();

@@ -1,5 +1,6 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import { X, QrCode, Smartphone, CreditCard, Lock, Loader2, Building2 } from 'lucide-react';
@@ -44,17 +45,6 @@ export default function ZerifyCheckoutContainer({
   const { toastSuccess, toastError } = useToast();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
-  // Resilient token resolver (checks localStorage, cookies, with dev sandbox fallback)
-  const getAuthToken = React.useCallback((): string => {
-    if (typeof window === 'undefined') return '';
-    const local = localStorage.getItem('zerify_token') || localStorage.getItem('token');
-    if (local) return local;
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:zerify_token|token)=([^;]*)/);
-    if (cookieMatch) return decodeURIComponent(cookieMatch[1]);
-
-    return '';
-  }, []);
-
   // Amount is strictly locked from pre-selection
   const effectiveAmount = fixedAmount ?? initialAmount;
 
@@ -89,9 +79,9 @@ export default function ZerifyCheckoutContainer({
   // Saved payment identifiers are read from the backend into component memory.
   React.useEffect(() => {
     setIsEnteringNewUpi(true);
-    const token = getAuthToken();
+    const token = browserSessionScope();
     if (token) {
-      fetch(`${apiUrl}/wallet`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${apiUrl}/wallet`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.savedUpiIds) && data.savedUpiIds.length > 0) {
@@ -102,15 +92,15 @@ export default function ZerifyCheckoutContainer({
         })
         .catch(() => {});
     }
-  }, [apiUrl, getAuthToken]);
+  }, [apiUrl]);
 
   const handleDeleteSavedUpi = async (idToDelete: string) => {
     const nextList = savedUpiIds.filter((id) => id !== idToDelete);
-    const token = getAuthToken();
+    const token = browserSessionScope();
     if (!token) return;
     const response = await fetch(`${apiUrl}/wallet/saved-upi/delete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json'},
       body: JSON.stringify({ upiId: idToDelete }),
     }).catch(() => null);
     if (!response?.ok) return;
@@ -174,10 +164,8 @@ export default function ZerifyCheckoutContainer({
   // Background polling for Dynamic QR Code payments
   const startQrPolling = React.useCallback((paymentId: string) => {
     if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
-    const token = getAuthToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Authorization: token ? `Bearer ${token}` : '',
     };
     const isWalletTopup = !campaignId;
     const verifyEndpoint = isWalletTopup
@@ -205,7 +193,7 @@ export default function ZerifyCheckoutContainer({
         console.warn('QR polling error:', err);
       }
     }, 2500);
-  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess, getAuthToken]);
+  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess]);
 
   const qrGeneratedForAmountRef = React.useRef<number | null>(null);
   const isGeneratingQrRef = React.useRef(false);
@@ -222,10 +210,8 @@ export default function ZerifyCheckoutContainer({
     setIsGeneratingQr(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
       const isWalletTopup = !campaignId;
       const endpoint = isWalletTopup
@@ -295,10 +281,8 @@ export default function ZerifyCheckoutContainer({
     const targetId = overrideId || activePaymentId || activeQrPaymentId;
     if (!targetId) return;
     try {
-      const token = getAuthToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
       const isWalletTopup = !campaignId;
       const endpoint = isWalletTopup
@@ -395,10 +379,8 @@ export default function ZerifyCheckoutContainer({
     setTimeLeftSeconds(300);
 
     try {
-      const token = getAuthToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
 
       const isCard = activeTab === 'CARD';

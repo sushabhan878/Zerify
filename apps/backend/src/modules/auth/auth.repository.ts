@@ -28,6 +28,17 @@ export class AuthRepository {
     });
   }
 
+  async isSessionRevoked(id: string): Promise<boolean> {
+    return Boolean(await this.prisma.revokedSession.findUnique({ where: { id } }));
+  }
+
+  async revokeSession(id: string, expiresAt: Date): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: new Date() } } }),
+      this.prisma.revokedSession.upsert({ where: { id }, create: { id, expiresAt }, update: {} }),
+    ]);
+  }
+
   async upsertEmailVerification(email: string, code: string, expiresAt: Date) {
     const cleanEmail = email.trim().toLowerCase();
     return (this.prisma as any).emailVerification.upsert({

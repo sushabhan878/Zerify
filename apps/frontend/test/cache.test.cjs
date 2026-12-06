@@ -438,3 +438,23 @@ test("social form caches reject another account’s records", () => {
   );
   assert.equal(readProfileCache("social"), null);
 });
+
+test("uses distinct private cache entries when the browser session cookie changes", async () => {
+  const previousApi = process.env.NEXT_PUBLIC_API_URL;
+  const previousDocument = global.document;
+  process.env.NEXT_PUBLIC_API_URL = "/api/backend";
+  global.document = { cookie: "zerify_session_scope=11111111-1111-1111-1111-111111111111" };
+  let calls = 0;
+  global.fetch = async () => Response.json({ calls: ++calls });
+  try {
+    const path = "/api/backend/campaigns";
+    assert.deepEqual(await (await cachedFetch(path)).json(), { calls: 1 });
+    assert.deepEqual(await (await cachedFetch(path)).json(), { calls: 1 });
+    global.document.cookie = "zerify_session_scope=22222222-2222-2222-2222-222222222222";
+    assert.deepEqual(await (await cachedFetch(path)).json(), { calls: 2 });
+  } finally {
+    if (previousApi === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previousApi;
+    global.document = previousDocument;
+  }
+});

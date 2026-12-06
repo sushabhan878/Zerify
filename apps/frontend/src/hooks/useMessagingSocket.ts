@@ -2,17 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { API_BASE } from '@/services/api';
+import { apiRequest } from '@/services/api';
 
 export type ConnectionStatus = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
 
-/** Strips the `/api/v1` suffix — Socket.IO connects to the server origin. */
 function socketOrigin(): string {
-  try {
-    return new URL(API_BASE).origin;
-  } catch {
-    return 'http://localhost:4000';
-  }
+  return process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:4000';
 }
 
 export interface UseMessagingSocket {
@@ -36,12 +31,12 @@ export function useMessagingSocket(enabled: boolean): UseMessagingSocket {
   useEffect(() => {
     if (!enabled) return;
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
-    if (!token) return;
-
     setStatus('CONNECTING');
     const socket = io(`${socketOrigin()}/messaging`, {
-      auth: { token },
+      auth: (done) => {
+        void apiRequest<{ token: string }>('/auth/realtime-ticket', { method: 'POST' })
+          .then(({ token }) => done({ token }), () => done({}));
+      },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -53,7 +48,10 @@ export function useMessagingSocket(enabled: boolean): UseMessagingSocket {
     for (const [event, handler] of pending.current) socket.on(event, handler);
 
     socket.on('connect', () => setStatus('CONNECTED'));
-    socket.on('disconnect', () => setStatus('RECONNECTING'));
+    socket.on('disconnect', (reason) => {
+      setStatus('RECONNECTING');
+      if (reason === 'io server disconnect') socket.connect();
+    });
     socket.on('connect_error', () => setStatus('RECONNECTING'));
     socket.io.on('reconnect_attempt', () => setStatus('RECONNECTING'));
 

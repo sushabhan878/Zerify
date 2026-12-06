@@ -47,12 +47,8 @@ export default function ImageUploader({
       formData.append('file', file);
 
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-      const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       
       const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/file-upload/upload`, {
         method: 'POST',

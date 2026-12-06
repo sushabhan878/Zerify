@@ -63,14 +63,12 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
     setStatusMsg(null);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/products`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({
           name,
@@ -100,7 +98,6 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
 
       // Trigger profile refetch for percentage calculation update
       const refetchRes = await fetch(`${apiUrl}/brand/profile`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
       });
       if (refetchRes.ok) {
         const freshData = await refetchRes.json();
@@ -117,13 +114,11 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
   const handleDeleteProduct = async (id: string) => {
     setDeletingId(id);
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/products/${id}`, {
         method: 'DELETE',
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
       });
 
@@ -131,7 +126,6 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
         setProducts(products.filter((p) => p.id !== id));
         
         const refetchRes = await fetch(`${apiUrl}/brand/profile`, {
-          headers: { Authorization: token ? `Bearer ${token}` : '' },
         });
         if (refetchRes.ok) {
           const freshData = await refetchRes.json();
@@ -161,13 +155,11 @@ export default function BrandProductServicesTab({ initialProducts = [], onSaveSu
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/file-upload/upload`, {
         method: 'POST',
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: formData,
       });

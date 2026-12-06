@@ -49,14 +49,12 @@ export default function BrandPayoutsSection() {
   const fetchBrandPayments = async () => {
     try {
       setIsLoading(true);
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-      const headers = { Authorization: token ? `Bearer ${token}` : '' };
 
       const [paymentsRes, walletRes, campaignsRes] = await Promise.all([
-        fetch(`${apiUrl}/payments/me`, { headers }).catch(() => null),
-        fetch(`${apiUrl}/wallet`, { headers }).catch(() => null),
-        fetch(`${apiUrl}/campaigns`, { headers }).catch(() => null),
+        fetch(`${apiUrl}/payments/me`).catch(() => null),
+        fetch(`${apiUrl}/wallet`).catch(() => null),
+        fetch(`${apiUrl}/campaigns`).catch(() => null),
       ]);
 
       const campaignMap = new Map<string, string>();

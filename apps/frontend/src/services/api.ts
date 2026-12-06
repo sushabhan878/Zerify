@@ -11,9 +11,10 @@ export async function apiRequest<T = any>(
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
-  const target = new URL(url);
-  const api = new URL(API_BASE);
-  if (token && target.origin === api.origin && target.pathname.startsWith(`${api.pathname.replace(/\/$/, '')}/`) && !headers.has('Authorization')) {
+  const base = typeof window === 'undefined' ? 'http://localhost' : window.location.origin;
+  const target = new URL(url, base);
+  const api = new URL(API_BASE, base);
+  if (!API_BASE.startsWith('/') && token && target.origin === api.origin && target.pathname.startsWith(`${api.pathname.replace(/\/$/, '')}/`) && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 

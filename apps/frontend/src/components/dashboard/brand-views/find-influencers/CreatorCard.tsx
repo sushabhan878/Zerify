@@ -190,13 +190,11 @@ export default function CreatorCard({
     onToggleBookmark(creator.id);
 
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
       await fetch(`${apiUrl}/brand/saved-creators/${creator.id}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
     } catch (err) {
