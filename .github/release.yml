@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Backend
+      labels: [backend]
+    - title: Frontend
+      labels: [frontend]
+    - title: Database
+      labels: [database]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ['*']
