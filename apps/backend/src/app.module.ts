@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { requireSocialEncryptionSecret } from './modules/social/utils/crypto.util';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ReadCacheModule } from './common/cache/read-cache.module';
 import { ReadCacheInterceptor } from './common/cache/read-cache.interceptor';
@@ -49,5 +50,9 @@ import { SensitiveFieldsInterceptor } from './common/interceptors/sensitive-fiel
     { provide: APP_INTERCEPTOR, useClass: ReadCacheInterceptor },
   ],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'production') requireSocialEncryptionSecret();
+  }
+}
 

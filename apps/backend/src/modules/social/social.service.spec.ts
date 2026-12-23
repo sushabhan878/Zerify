@@ -24,7 +24,7 @@ describe('SocialCryptoUtils', () => {
     const rawToken = 'EAABsbCS1iHgBA...meta_access_token_sample';
     const encrypted = encryptToken(rawToken);
     expect(encrypted).not.toEqual(rawToken);
-    expect(encrypted.split(':')).toHaveLength(3);
+    expect(encrypted.split(':')).toHaveLength(4);
 
     const decrypted = decryptToken(encrypted);
     expect(decrypted).toEqual(rawToken);
