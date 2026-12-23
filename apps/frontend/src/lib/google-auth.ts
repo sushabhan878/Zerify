@@ -12,7 +12,6 @@ export interface GoogleAuthResult {
   success: boolean;
   isNewUser?: boolean;
   requiresRegistration?: boolean;
-  accessToken?: string;
   user?: any;
   googleProfile?: GoogleProfile;
   error?: string;

@@ -1,3 +1,5 @@
+import { PrismaService } from '../../database/prisma.service';
+import { expireRealtimeConnection, verifyRealtimeTicket } from '../auth/realtime-ticket';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -47,7 +49,10 @@ export class SocialGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly logger = new Logger(SocialGateway.name);
 
-  constructor(@Optional() private readonly jwtService?: JwtService) {}
+  constructor(
+    @Optional() private readonly jwtService?: JwtService,
+    private readonly prisma?: PrismaService,
+  ) {}
 
   async handleConnection(client: Socket) {
     try {
@@ -66,16 +71,15 @@ export class SocialGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
-      const payload = await this.jwtService.verifyAsync<{ sub: string }>(token, {
-        algorithms: ['HS256'],
-        ignoreExpiration: false,
-      });
+      const payload = await verifyRealtimeTicket(this.jwtService, token, this.prisma);
+
       if (!payload?.sub) {
         client.disconnect(true);
         return;
       }
 
       client.data = client.data || {};
+      expireRealtimeConnection(client, payload);
       client.data.userId = payload.sub;
       client.join(`user:${payload.sub}`);
       this.logger.log(`Authenticated social WebSocket client: ${client.id}`);

@@ -27,13 +27,10 @@ export default function PaymentSettingsTab({
 
   const fetchPayoutDetails = useCallback(async () => {
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       // 1. Check beneficiary credentials in Cashfree engine
-      const bRes = await fetch(`${apiUrl}/payout-accounts/me`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
-      });
+      const bRes = await fetch(`${apiUrl}/payout-accounts/me`);
       if (bRes.ok) {
         const bData = await bRes.json();
         if (bData && (bData.accountLast4 || bData.accountHolderName || bData.bankName || bData.upiId)) {
@@ -45,7 +42,7 @@ export default function PaymentSettingsTab({
       if (initialData?.paymentDetails) {
         setPaymentDetails(initialData.paymentDetails);
       } else {
-        const res = await fetch(`${apiUrl}/influencer/profile`, { headers: { Authorization: token ? `Bearer ${token}` : '' } });
+        const res = await fetch(`${apiUrl}/influencer/profile`);
         if (res.ok) setPaymentDetails((await res.json()).paymentDetails ?? null);
       }
     } catch (e) {

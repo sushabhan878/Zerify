@@ -1,5 +1,6 @@
 'use client';
 
+import { clearLegacyCredentials } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -54,15 +55,12 @@ export default function LoginModal() {
         throw new Error(message || 'Authentication failed. Invalid email or password.');
       }
 
-      if (data.accessToken) {
-        localStorage.setItem('zerify_token', data.accessToken);
-        document.cookie = `zerify_token=${data.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-      }
       if (data.user) {
         localStorage.setItem('zerify_user', JSON.stringify(data.user));
         setLoggedInUser(data.user);
       }
 
+      clearLegacyCredentials();
       window.dispatchEvent(new Event('zerify_auth_change'));
       setSuccess(true);
 
@@ -96,15 +94,12 @@ export default function LoginModal() {
         return;
       }
 
-      if (res.accessToken) {
-        localStorage.setItem('zerify_token', res.accessToken);
-        document.cookie = `zerify_token=${res.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-      }
       if (res.user) {
         localStorage.setItem('zerify_user', JSON.stringify(res.user));
         setLoggedInUser(res.user);
       }
 
+      clearLegacyCredentials();
       window.dispatchEvent(new Event('zerify_auth_change'));
       setSuccess(true);
 

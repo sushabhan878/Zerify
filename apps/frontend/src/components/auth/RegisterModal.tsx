@@ -1,5 +1,6 @@
 'use client';
 
+import { clearLegacyCredentials } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
@@ -136,13 +137,10 @@ export default function RegisterModal({
         return;
       }
 
-      if (res.accessToken) {
-        localStorage.setItem('zerify_token', res.accessToken);
-        document.cookie = `zerify_token=${res.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-        if (res.user) {
-          localStorage.setItem('zerify_user', JSON.stringify(res.user));
-        }
+      if (res.user) {
+        localStorage.setItem('zerify_user', JSON.stringify(res.user));
         localStorage.setItem('zerify_preferred_currency', currency);
+        clearLegacyCredentials();
         window.dispatchEvent(new Event('zerify_auth_change'));
 
         toastSuccess(
@@ -221,15 +219,12 @@ export default function RegisterModal({
         throw new Error(errorText || 'Registration failed. Please check your credentials.');
       }
 
-      if (data.accessToken) {
-        localStorage.setItem('zerify_token', data.accessToken);
-        document.cookie = `zerify_token=${data.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-      }
       if (data.user) {
         localStorage.setItem('zerify_user', JSON.stringify(data.user));
       }
       localStorage.setItem('zerify_preferred_currency', currency);
 
+      clearLegacyCredentials();
       window.dispatchEvent(new Event('zerify_auth_change'));
       toastSuccess('Account created successfully!', 'Welcome to Zerify');
       setSuccessDestination('/dashboard/onboarding');

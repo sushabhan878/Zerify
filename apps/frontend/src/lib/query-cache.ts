@@ -1,3 +1,4 @@
+import { browserSessionScope } from './browser-session';
 import { QueryClient } from "@tanstack/react-query";
 import type { ReadGroup } from "./cache-policy";
 
@@ -52,18 +53,16 @@ export function cacheSession() {
   let token = "";
   let expired = false;
   try {
-    token =
-      localStorage.getItem("zerify_token") ||
-      localStorage.getItem("token") ||
-      "";
-    try {
-      const payload = JSON.parse(
-        atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-      );
-      expired =
-        typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
-    } catch {
-      /* The API verifies malformed/opaque credentials. */
+    if (process.env.NEXT_PUBLIC_API_URL?.startsWith('/')) {
+      token = browserSessionScope();
+    } else {
+      token = localStorage.getItem("zerify_token") || localStorage.getItem("token") || "";
+      try {
+        const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        expired = typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
+      } catch {
+        /* The API verifies malformed/opaque credentials. */
+      }
     }
     let identity: { id?: string; role?: string } | null = null;
     try {

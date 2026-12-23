@@ -48,7 +48,6 @@ export default function BrandPaymentsEscrowTab({ initialData, onSaveSuccess }: B
     setSaving(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const currentSetup = (cached?.escrowSetup) || {};
@@ -64,7 +63,6 @@ export default function BrandPaymentsEscrowTab({ initialData, onSaveSuccess }: B
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({
           escrowSetup: updatedEscrow,

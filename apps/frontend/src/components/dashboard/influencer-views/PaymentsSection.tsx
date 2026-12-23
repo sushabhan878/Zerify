@@ -36,12 +36,10 @@ export default function PaymentsSection() {
   const fetchPayoutData = async () => {
     try {
       setIsLoading(true);
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       // 1. Fetch beneficiary account
       const bRes = await fetch(`${apiUrl}/payout-accounts/me`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
       });
       if (bRes.ok) {
         const bData = await bRes.json();
@@ -52,7 +50,6 @@ export default function PaymentsSection() {
 
       // 2. Fetch payable balance
       const pRes = await fetch(`${apiUrl}/payouts/me/payable`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
       });
       if (pRes.ok) {
         const pData = await pRes.json();
@@ -64,7 +61,6 @@ export default function PaymentsSection() {
 
       // 3. Fetch payouts history from backend
       const txRes = await fetch(`${apiUrl}/payouts`, {
-        headers: { Authorization: token ? `Bearer ${token}` : '' },
       });
       if (txRes.ok) {
         const txData = await txRes.json();

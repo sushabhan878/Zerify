@@ -101,11 +101,7 @@ export default function SinglePortfolioCard({
       const formData = new FormData();
       formData.append('file', file);
 
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/file-upload/upload`, {
         method: 'POST',

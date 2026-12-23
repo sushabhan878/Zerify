@@ -55,13 +55,11 @@ export default function BrandSettingsSection({
     if (!silent) setLoading(true);
     setLoadError('');
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/profile`, {
         signal,
         headers: {
-          Authorization: token ? `Bearer ${token}` : '',
         },
       });
 

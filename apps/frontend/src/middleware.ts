@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { SESSION_COOKIE } from './lib/browser-session';
 
 export function middleware(request: NextRequest) {
-  const token = request.cookies.get('zerify_token')?.value;
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
   const { pathname } = request.nextUrl;
 
   // Redirect logged-in users away from auth pages directly to dashboard
