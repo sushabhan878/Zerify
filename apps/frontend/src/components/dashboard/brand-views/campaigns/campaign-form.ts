@@ -1,4 +1,4 @@
-import { CampaignItem } from '@/services/campaign.service';
+import { CampaignItem, CampaignService } from '@/services/campaign.service';
 
 const scalarFields = ['title', 'objective', 'description', 'industry', 'coverImageUrl', 'platforms',
   'budgetPaymentModel', 'budgetCurrency', 'budgetTotalAmount', 'budgetMinPerInfluencer',
@@ -45,4 +45,27 @@ export function campaignEditPayload(form: Record<string, any>, sanitized: Record
     },
   };
   return payload;
+}
+
+export function createDraftSaver(api: Pick<typeof CampaignService, 'createCampaign' | 'updateCampaign'>) {
+  let saved: { campaign: CampaignItem; form: Record<string, any> } | undefined;
+
+  return {
+    get savedTitle() {
+      return saved?.form.title?.trim().toLowerCase();
+    },
+    async save(form: Record<string, any>, sanitized: Record<string, any>) {
+      if (!saved) {
+        const campaign = await api.createCampaign(sanitized);
+        saved = { campaign, form };
+        return campaign;
+      }
+
+      const update = campaignEditPayload(form, sanitized, saved.form);
+      if (!Object.keys(update).length) return saved.campaign;
+      const campaign = await api.updateCampaign(saved.campaign.id, update);
+      saved = { campaign, form };
+      return campaign;
+    },
+  };
 }

@@ -1,8 +1,9 @@
+import { APPLICATION_CAMPAIGN_STATES, campaignApplicationAvailability } from './campaign-application-availability';
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ReadCacheService } from '../../common/cache/read-cache.service';
 import { CampaignRepository } from './campaign.repository';
 import { DiscoverCampaignsQueryDto, CampaignSortOption } from './dto/discover-campaigns-query.dto';
-import { CampaignStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 
 @Injectable()
@@ -27,10 +28,18 @@ export class DiscoveryService {
           { brandProfile: { companyName: { contains: query.search, mode: 'insensitive' } } },
           { industry: { contains: query.search, mode: 'insensitive' } },
           { product: { productName: { contains: query.search, mode: 'insensitive' } } },
+          { deliverables: { some: { type: { contains: query.search, mode: 'insensitive' } } } },
         ],
       });
     }
-    if (query.category && query.category !== 'All') {
+    if (query.industries?.length) {
+      andConditions.push({
+        OR: query.industries.flatMap((industry) => [
+          { industry: { contains: industry, mode: 'insensitive' as const } },
+          { objective: { has: industry } },
+        ]),
+      });
+    } else if (query.category && query.category !== 'All') {
       andConditions.push({
         OR: [
           { objective: { has: query.category } },
@@ -44,8 +53,29 @@ export class DiscoveryService {
       andConditions.push({ requirement: { is: { verifiedOnly: true } } });
     }
 
+    if (query.deliverableTypes?.length) {
+      andConditions.push({
+        deliverables: { some: { OR: query.deliverableTypes.map((type) => ({ type: { contains: type, mode: 'insensitive' } })) } },
+      });
+    }
+    if (query.verifiedBrandsOnly) {
+      andConditions.push({ brandProfile: { billingProfiles: {
+        some: { gstRegistrations: { some: { internalVerificationStatus: 'VERIFIED' } } },
+      } } });
+    }
+    if (query.fundedOnly) andConditions.push({ finance: { is: { isFunded: true } } });
+    if (query.country) {
+      andConditions.push({ requirement: { is: { targetCountries: { has: query.country } } } });
+    }
+    if (query.minFollowers !== undefined || query.maxFollowers !== undefined) {
+      andConditions.push({ requirement: { is: { minFollowers: { gte: query.minFollowers, lte: query.maxFollowers } } } });
+    }
+
     const where: Prisma.CampaignWhereInput = {
-      status: { in: [CampaignStatus.OPEN, CampaignStatus.FILLING, CampaignStatus.ACTIVE] },
+      status: { in: APPLICATION_CAMPAIGN_STATES },
+      id: query.ids ? { in: query.ids } : undefined,
+      budgetCurrency: query.budgetCurrency,
+      budgetPaymentModel: query.paymentModels?.length ? { in: query.paymentModels } : query.paymentModel,
       ...(andConditions.length > 0 ? { AND: andConditions } : {}),
       platforms:
         query.platform && query.platform !== 'All Platforms' && query.platform !== 'All'
@@ -72,7 +102,10 @@ export class DiscoveryService {
     let orderBy: Prisma.CampaignOrderByWithRelationInput = { createdAt: 'desc' };
     switch (query.sort) {
       case CampaignSortOption.HIGHEST_BUDGET:
-        orderBy = { budgetTotalAmount: 'desc' };
+        orderBy = { budgetTotalAmount: { sort: 'desc', nulls: 'last' } };
+        break;
+      case CampaignSortOption.LOWEST_BUDGET:
+        orderBy = { budgetTotalAmount: { sort: 'asc', nulls: 'last' } };
         break;
       case CampaignSortOption.DEADLINE:
         orderBy = { applicationDeadline: 'asc' };
@@ -83,17 +116,11 @@ export class DiscoveryService {
         break;
     }
 
-    const options = {
-      where,
-      orderBy,
-      skip,
-      take: limit,
+    const loadPage = (offset: number, take: number) => {
+      const options = { where, orderBy: [orderBy, { id: 'asc' as const }], skip: offset, take };
+      const load = () => this.repository.discoverCampaigns(options);
+      return this.cache ? this.cache.wrap(`campaign:discovery:${JSON.stringify(options)}`, load, 30_000) : load();
     };
-    const load = () => this.repository.discoverCampaigns(options);
-    // Share the directory query only; eligibility below is evaluated for each caller.
-    const { campaigns, total } = this.cache
-      ? await this.cache.wrap(`campaign:discovery:${JSON.stringify(options)}`, load, 30_000)
-      : await load();
 
     // If userId provided, calculate user-specific match info
     let influencerProfile: any = null;
@@ -109,24 +136,47 @@ export class DiscoveryService {
       }
     }
 
-    const enhancedCampaigns = campaigns.map((campaign) => {
+    type DiscoveryRow = Awaited<ReturnType<CampaignRepository['discoverCampaigns']>>['campaigns'][number];
+    const decorate = ({ finance, brandProfile, ...campaign }: DiscoveryRow) => {
+      const { billingProfiles, ...brand } = brandProfile ?? {};
       const match = this.evaluateEligibility(campaign, influencerProfile, socialAccounts);
       return {
         ...campaign,
+        brandProfile: brand,
+        applicationAvailability: campaignApplicationAvailability(campaign),
+        isVerifiedBrand: Boolean(billingProfiles?.length),
+        isEscrowFunded: finance?.isFunded === true,
         eligibility: match.eligibility,
         matchScore: match.score,
         matchReasons: match.reasons,
       };
-    });
+    };
 
+    const matchSort = query.sort === CampaignSortOption.BEST_MATCH || query.sort === CampaignSortOption.MOST_RELEVANT;
+    const personalized = Boolean(matchSort || query.eligibleOnly || query.minMatchScore);
+    if (!personalized) {
+      const { campaigns, total } = await loadPage(skip, limit);
+      return { campaigns: campaigns.map(decorate), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    }
+
+    // Scoring is creator-specific. Rank and filter candidates before slicing,
+    // while the shared directory cache contains only bounded batches.
+    const batchSize = 50;
+    const matches: ReturnType<typeof decorate>[] = [];
+    for (let offset = 0; ; offset += batchSize) {
+      const { campaigns, total } = await loadPage(offset, batchSize);
+      for (const row of campaigns) {
+        const campaign = decorate(row);
+        if ((!query.eligibleOnly || campaign.eligibility === 'ELIGIBLE') && campaign.matchScore >= (query.minMatchScore ?? 0)) {
+          matches.push(campaign);
+        }
+      }
+      if (!campaigns.length || offset + batchSize >= total) break;
+    }
+    if (matchSort) matches.sort((a, b) => b.matchScore - a.matchScore);
     return {
-      campaigns: enhancedCampaigns,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
+      campaigns: matches.slice(skip, skip + limit),
+      pagination: { page, limit, total: matches.length, totalPages: Math.ceil(matches.length / limit) },
     };
   }
 

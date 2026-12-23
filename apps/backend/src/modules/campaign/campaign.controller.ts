@@ -101,6 +101,22 @@ export class CampaignController {
     return this.campaignService.cancelCampaign(id);
   }
 
+  @Post(':id/complete')
+  @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Complete a campaign once its collaborations are closed' })
+  async completeCampaign(@Param('id') id: string) {
+    return this.lifecycle.complete(id);
+  }
+
+  @Get(':id/start-funding')
+  @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Quote the funding required to start the confirmed collaborations' })
+  getStartFunding(@Param('id') id: string) {
+    return this.campaignService.getStartFunding(id);
+  }
+
   @Post(':id/start')
   @UseGuards(JwtAuthGuard, CampaignOwnerGuard)
   @ApiBearerAuth()

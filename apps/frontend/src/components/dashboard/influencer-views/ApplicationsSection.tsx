@@ -186,7 +186,9 @@ export default function ApplicationsSection({ onNavigate }: ApplicationsSectionP
   const handleAcceptOffer = async (offerId?: string, appId?: string | number) => {
     try {
       if (offerId) {
-        await OfferService.acceptOffer(offerId);
+        const application = applications.find((item) => item.id === appId);
+        const shownOffer = application?.rawApplication?.offers?.find((offer: { id: string }) => offer.id === offerId);
+        await OfferService.acceptOffer(offerId, shownOffer?.updatedAt);
       }
       if (appId) {
         localStorage.removeItem(`zerify_counter_offer_${appId}`);

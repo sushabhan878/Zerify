@@ -94,7 +94,7 @@ export default function InvitationCardItem({ invite, onAction }: InvitationCardI
           </span>
           <span className="text-emerald-400 font-extrabold flex items-center gap-1 text-[11px]">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Escrow Protected Payout
+            Proposed compensation
           </span>
         </div>
         <div className="flex flex-wrap gap-2">

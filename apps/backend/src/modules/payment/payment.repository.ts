@@ -194,9 +194,9 @@ export class PaymentRepository {
   ) {
     // Serialize concurrent creation inside an active transaction so Postgres
     // never hits P2002 + 25P02 aborted-transaction errors.
-    if (typeof (client as any).$queryRaw === 'function') {
+    if (typeof client.$executeRaw === 'function') {
       const lockKey = `fa:${params.ownerType}:${params.ownerId ?? ''}:${params.accountType}:${params.currency}`;
-      await (client as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     }
 
     const existing = await client.financialAccount.findFirst({

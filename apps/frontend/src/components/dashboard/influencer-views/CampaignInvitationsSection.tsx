@@ -161,7 +161,7 @@ export default function CampaignInvitationsSection({ onNavigate }: CampaignInvit
     setIsProcessingAction(true);
     try {
       if (confirmModal.type === 'ACCEPT') {
-        const acceptRes: any = await OfferService.acceptOffer(confirmModal.offer.id);
+        const acceptRes: any = await OfferService.acceptOffer(confirmModal.offer.id, confirmModal.offer.updatedAt);
         toastSuccess('Offer accepted! Starting your project workspace and opening messages...');
         await loadData();
         setSelectedOffer(null);

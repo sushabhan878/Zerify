@@ -15,6 +15,7 @@ export interface CampaignOfferItem {
   termsSnapshot?: any;
   customNotes?: string;
   sentAt: string;
+  updatedAt: string;
   application?: any;
   participant?: any;
 }
@@ -42,9 +43,10 @@ export const OfferService = {
   },
 
   // Influencer: Accept / Decline
-  async acceptOffer(offerId: string): Promise<{ offer: CampaignOfferItem; participant: any }> {
+  async acceptOffer(offerId: string, expectedUpdatedAt?: string): Promise<{ offer: CampaignOfferItem; participant: any }> {
     return apiRequest(`/offers/${offerId}/accept`, {
       method: 'POST',
+      body: JSON.stringify({ expectedUpdatedAt }),
     });
   },
 

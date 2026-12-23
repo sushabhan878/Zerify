@@ -183,13 +183,10 @@ export default function CampaignWorkspace({ participantId, onBack, onNavigate }:
         </div>
         <aside className="space-y-4">
           <WorkspacePaymentEscrowCard
-            agreedAmount={convertedAgreedAmount}
-            agreedCurrency={userCurrency}
-            originalAmount={rawAgreedAmount}
-            originalCurrency={sourceCurrency}
+            agreedAmount={rawAgreedAmount}
+            agreedCurrency={sourceCurrency}
+            allocationStatus={participant.allocationStatus}
             payouts={participant.payouts}
-            deliverables={deliverables}
-            participantStatus={participant.status}
           />
           <WorkspaceNeedClarificationCard
             campaign={campaign}

@@ -89,7 +89,8 @@ export class CampaignDeliverableDto {
   instructions?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(0)
   revisionLimit?: number;
 }
 

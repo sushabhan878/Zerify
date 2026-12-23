@@ -4,6 +4,7 @@ import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import { X, QrCode, Smartphone, CreditCard, Lock, Loader2, Building2 } from 'lucide-react';
 import { useCurrency } from '@/context/CurrencyContext';
+import { formatCurrency } from '@/utils/currency';
 import { useToast } from '@/components/ui/Toast';
 import Floating3DCardsAnimation from './Floating3DCardsAnimation';
 import CardPaymentTab from './CardPaymentTab';
@@ -40,7 +41,10 @@ export default function ZerifyCheckoutContainer({
   grossAmount,
   zerifyFee,
 }: ZerifyCheckoutContainerProps) {
-  const { format } = useCurrency();
+  const { format: walletFormat } = useCurrency();
+  const format = React.useCallback((amount: number, options?: Parameters<typeof formatCurrency>[2]) => (
+    campaignId ? formatCurrency(amount, 'INR', options) : walletFormat(amount, options)
+  ), [campaignId, walletFormat]);
   const { toastSuccess, toastError } = useToast();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -164,12 +168,7 @@ export default function ZerifyCheckoutContainer({
   // - 18% GST / Tax = 18% of Platform Fee
   // - Final payable amount = Base + Platform Fee + GST
   const isEscrowPayment = Boolean(campaignId);
-  const baseEscrowAmount = effectiveAmount;
-  const platformFee = isEscrowPayment ? Math.round(baseEscrowAmount * 0.07 * 100) / 100 : 0;
-  const gstTax = isEscrowPayment ? Math.round(platformFee * 0.18 * 100) / 100 : 0;
-  const totalAmountToPay = isEscrowPayment
-    ? Math.round((baseEscrowAmount + platformFee + gstTax) * 100) / 100
-    : effectiveAmount;
+  const totalAmountToPay = effectiveAmount;
 
   // Background polling for Dynamic QR Code payments
   const startQrPolling = React.useCallback((paymentId: string) => {
@@ -855,9 +854,6 @@ export default function ZerifyCheckoutContainer({
               grossAmount={grossAmount}
               zerifyFee={zerifyFee}
               isEscrow={isEscrowPayment}
-              baseEscrowAmount={baseEscrowAmount}
-              platformFee={platformFee}
-              gstTax={gstTax}
             />
 
             {/* Total Amount Row */}

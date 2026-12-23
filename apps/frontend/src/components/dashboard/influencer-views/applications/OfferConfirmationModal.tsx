@@ -116,7 +116,7 @@ export default function OfferConfirmationModal({
                 </div>
               </div>
               <p className="text-slate-400 light:text-slate-600 leading-relaxed text-[11px] pt-1 border-t border-emerald-500/10 light:border-emerald-200">
-                By accepting, you commit to delivering the content outlined in the campaign brief. Your payout will be locked in Zerify Escrow and automatically released upon brand approval.
+                By accepting, you agree to the terms and deliverables in this offer. Paid work starts after the brand funds the collaboration. Your agreed fee is credited after required approval and verification.
               </p>
             </div>
           ) : (

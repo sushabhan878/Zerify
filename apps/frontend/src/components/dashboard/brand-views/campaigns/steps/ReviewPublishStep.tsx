@@ -193,7 +193,7 @@ export default function ReviewPublishStep({
                 <div key={idx} className="p-3 rounded-xl bg-slate-950/60 border border-white/5 light:bg-slate-50 light:border-slate-200 text-xs space-y-1">
                   <span className="font-bold text-white light:text-slate-900 block">{d.type || 'Custom Deliverable'}</span>
                   <span className="text-[10px] text-slate-400 light:text-slate-500 block">
-                    Qty: {d.quantity || 1} • {d.revisionLimit || 2} revisions max
+                    Qty: {d.quantity || 1} • {d.revisionLimit === '' ? 2 : (d.revisionLimit ?? 2)} revisions max
                   </span>
                   {d.requiredCta && (
                     <span className="text-[10px] text-purple-300/80 light:text-purple-700 block truncate">

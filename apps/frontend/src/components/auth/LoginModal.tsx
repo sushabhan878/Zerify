@@ -152,9 +152,7 @@ export default function LoginModal() {
               password={password}
               setPassword={setPassword}
               loading={loading}
-              onForgotPassword={() =>
-                setErrorMessage('Password reset link sent to registered email if account exists.')
-              }
+              onForgotPassword={() => router.push('/reset-password')}
             />
 
             <div className="relative my-6 text-center">

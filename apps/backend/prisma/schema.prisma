@@ -1629,7 +1629,7 @@ model CampaignFinance {
   refundedAmountMinor    BigInt @default(0)
   paidOutAmountMinor     BigInt @default(0)
 
-  // Derived: fundedAmount - platformFee - paidOut - refunded
+  // Projection of the campaign funds ledger account.
   remainingAmountMinor BigInt @default(0)
 
   isFunded Boolean   @default(false)

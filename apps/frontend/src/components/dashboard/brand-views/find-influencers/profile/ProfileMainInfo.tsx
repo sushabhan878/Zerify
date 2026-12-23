@@ -4,9 +4,11 @@ import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Star, Award, MapPin, ExternalLink, BadgeCheck } from 'lucide-react';
 import { CreatorItem, CreatorSocialAccount } from '../CreatorCard';
+import type { AverageRating } from '@/services/review.service';
 
 interface ProfileMainInfoProps {
   creator: CreatorItem;
+  reviewSummary?: AverageRating;
 }
 
 const SOCIAL_LOGOS: Record<string, string> = {
@@ -53,7 +55,7 @@ interface DisplaySocialItem {
   isVerified?: boolean;
 }
 
-export default function ProfileMainInfo({ creator }: ProfileMainInfoProps) {
+export default function ProfileMainInfo({ creator, reviewSummary }: ProfileMainInfoProps) {
   const defaultAvatar = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80';
 
   // Live state of social accounts fetched directly from DB
@@ -184,14 +186,15 @@ export default function ProfileMainInfo({ creator }: ProfileMainInfoProps) {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1 text-sm font-bold text-amber-400 light:text-amber-500">
-              <Star className="w-4 h-4 fill-amber-400 light:fill-amber-500 text-amber-400 light:text-amber-500" />
-              <span>{Number(creator.rating || 5.0).toFixed(1)}</span>
-              <span className="text-slate-400 font-normal">·</span>
-              <span className="text-slate-300 light:text-slate-600 font-semibold underline underline-offset-2">
-                4 Reviews
-              </span>
-            </div>
+            {Boolean(reviewSummary?.totalReviews) && (
+              <a href="#creator-reviews" className="flex items-center gap-1 text-sm font-bold text-amber-400 light:text-amber-600">
+                <Star className="h-4 w-4 fill-current" />
+                <span>{reviewSummary?.averageRating.toFixed(1)}</span>
+                <span className="text-slate-300 underline light:text-slate-600">
+                  ({reviewSummary?.totalReviews})
+                </span>
+              </a>
+            )}
           </div>
 
           {/* Location */}

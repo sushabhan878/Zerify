@@ -9,6 +9,8 @@ import { PrismaModule } from '../../database/prisma.module';
 import { SocialModule } from '../social/social.module';
 import { MailModule } from '../mail/mail.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { PasswordRecoveryService } from './password-recovery.service';
+import { OnboardingService } from './onboarding.service';
 import { jwtOptions } from './jwt.config';
 
 @Module({
@@ -24,7 +26,7 @@ import { jwtOptions } from './jwt.config';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AuthRepository, JwtStrategy],
+  providers: [AuthService, AuthRepository, JwtStrategy, PasswordRecoveryService, OnboardingService],
   exports: [AuthService, AuthRepository, PassportModule, JwtModule],
 })
 export class AuthModule {}

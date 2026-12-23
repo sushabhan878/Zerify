@@ -1,11 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CampaignSettlementService } from '../payment/campaign-settlement.service';
 import { OutboxService } from '../messaging/outbox.service';
 import { isDeliverableComplete } from './deliverable-rules';
 
 @Injectable()
 export class DeliverableEventsService {
-  constructor(private readonly outbox: OutboxService) {}
+  constructor(
+    private readonly outbox: OutboxService,
+    private readonly settlement: CampaignSettlementService,
+  ) {}
 
   async record(tx: Prisma.TransactionClient, d: any, actorId: string, eventType: string, newState: string, metadata: Prisma.InputJsonValue = {}) {
     await tx.deliverableEvent.create({ data: {
@@ -31,12 +35,11 @@ export class DeliverableEventsService {
     });
     if (!changed.count) return;
     await this.record(tx, d, actorId, 'CAMPAIGN_ASSIGNMENT_COMPLETED', d.status);
-    // Durable eligibility signal to the finance domain. No payment status or
-    // ledger balance is fabricated, and external payouts remain finance-owned.
     await tx.financialAuditLog.create({ data: {
       actorType: 'SYSTEM', actorId, action: 'DELIVERABLES_COMPLETE_RELEASE_ELIGIBLE',
       entityType: 'CAMPAIGN_FINANCE', entityId: d.campaignId,
       metadata: { participantId: d.participantId, influencerProfileId: d.participant.influencerProfileId },
     } });
+    await this.settlement.creditCompletedCollaboration(tx, d.participantId, actorId);
   }
 }

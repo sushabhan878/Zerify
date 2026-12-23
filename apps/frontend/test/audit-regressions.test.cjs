@@ -6,6 +6,7 @@ const ts = require('typescript');
 const Module = require('node:module');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const frontendSrc = path.resolve(__dirname, '../src');
 const landingSrc = path.resolve(__dirname, '../../landing-page/src');
@@ -138,4 +139,109 @@ test('Landing Hero and EarlyAccessSection do not duplicate id="waitlist" (Bug 06
 test('Backend bootstrap main.ts does not configure an unrestricted wildcard CORS (Bug 046)', () => {
   const mainTs = fs.readFileSync(path.join(backendSrc, 'main.ts'), 'utf8');
   assert.equal(/app\.enableCors\(\s*\)/.test(mainTs), false);
+});
+
+test('campaign publishing can retry the same persisted draft and save intervening edits', async () => {
+  const { createDraftSaver } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/brand-views/campaigns/campaign-form.ts'),
+  );
+  const calls = [];
+  const saver = createDraftSaver({
+    createCampaign: async (input) => {
+      calls.push(['create', input]);
+      return { id: 'saved-draft', ...input };
+    },
+    updateCampaign: async (id, input) => {
+      calls.push(['update', id, input]);
+      return { id, ...input };
+    },
+  });
+  const initial = { title: 'Launch', description: 'Brief' };
+  await saver.save(initial, initial);
+  assert.equal((await saver.save(initial, initial)).id, 'saved-draft');
+  const edited = { ...initial, description: 'Revised brief' };
+  assert.equal((await saver.save(edited, edited)).id, 'saved-draft');
+  assert.deepEqual(calls, [['create', initial], ['update', 'saved-draft', { description: 'Revised brief' }]]);
+});
+
+test('collaboration payment UI uses recorded payouts and does not infer them from completed work', () => {
+  const { default: Card } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/campaign-execution/WorkspacePaymentEscrowCard.tsx'),
+    { './ExecutionUi': { panel: '' } },
+  );
+  const props = {
+    agreedAmount: 1000,
+    agreedCurrency: 'INR',
+    participantStatus: 'PARTICIPANT_COMPLETED',
+    deliverables: [{ status: 'PUBLISHED', publishedUrl: 'https://www.instagram.com/reel/example/' }],
+  };
+  const empty = renderToStaticMarkup(React.createElement(Card, props));
+  assert.match(empty, /No payouts have been recorded/);
+  assert.doesNotMatch(empty, /Escrow Deposit Secured|Final escrow released|>Paid</);
+
+  const populated = renderToStaticMarkup(React.createElement(Card, {
+    ...props,
+    payouts: [
+      { id: 'pending', status: 'PROCESSING', amount: 400, currency: 'INR' },
+      { id: 'paid', status: 'COMPLETED', amount: 50, currency: 'USD' },
+    ],
+  }));
+  assert.match(populated, /₹400.*Processing/);
+  assert.match(populated, /\$50.*Paid/);
+});
+
+test('workspace setup presents the creator path and omits completed setup reminders', () => {
+  let progress = { role: 'INFLUENCER', profileReady: true, socialConnected: false, firstApplicationSubmitted: false };
+  const { default: Checklist } = compileTsModule(
+    path.join(frontendSrc, 'components/onboarding/OnboardingChecklist.tsx'),
+    {
+      'next/link': ({ children, ...props }) => React.createElement('a', props, children),
+      '@/hooks/useApiQuery': { useApiQuery: () => ({ data: progress }) },
+    },
+  );
+  const checklist = require('react-dom/server').renderToStaticMarkup(React.createElement(Checklist));
+  assert.match(checklist, /1 of 3/);
+  assert.match(checklist, /\/dashboard\/settings#social/);
+  assert.doesNotMatch(checklist, /Publish your first campaign/);
+
+  progress = { role: 'BRAND', profileReady: true, firstCampaignPublished: true };
+  const reminder = require('react-dom/server').renderToStaticMarkup(React.createElement(Checklist, { compact: true }));
+  assert.equal(reminder, '');
+});
+
+test('campaign discovery sends its budget and creative filters to the paginated query', () => {
+  const { campaignDiscoveryQuery } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/influencer-views/campaign-discovery/campaign-discovery-query.ts'),
+  );
+  const query = campaignDiscoveryQuery(
+    { category: 'All', budgetRange: '$500 - $1K', minMatchScore: 80, platform: 'Instagram', campaignType: 'Reel / Short' },
+    { isVerifiedOnly: true, isEscrowOnly: false, payoutModel: 'Fixed Fee', creatorTier: 'Nano (1K-10K)' },
+    '  running  ', 'matchScore', 'USD',
+  );
+  assert.equal(query.search, 'running');
+  assert.deepEqual(query.deliverableTypes, ['reel', 'short']);
+  assert.equal(query.minBudget, 500);
+  assert.equal(query.maxBudget, 1000);
+  assert.equal(query.minFollowers, 1000);
+  assert.equal(query.sort, 'BEST_MATCH');
+  assert.equal(query.verifiedBrandsOnly, true);
+});
+
+test('creator profile reviews display real results or an empty state', () => {
+  const { default: Reviews } = compileTsModule(
+    path.join(frontendSrc, 'components/dashboard/brand-views/find-influencers/profile/ProfileReviews.tsx'),
+  );
+  const render = require('react-dom/server').renderToStaticMarkup;
+  const state = { isLoading: false, hasError: false };
+  assert.match(render(React.createElement(Reviews, state)), /no published brand reviews/);
+  const markup = render(React.createElement(Reviews, {
+    ...state,
+    data: {
+      averageRating: 4.5,
+      totalReviews: 1,
+      reviews: [{ id: 'review', brandName: 'Studio', overallRating: 4.5, comment: 'Clear communication' }],
+    },
+  }));
+  assert.match(markup, /4\.5 \(1\)/);
+  assert.match(markup, /Clear communication/);
 });

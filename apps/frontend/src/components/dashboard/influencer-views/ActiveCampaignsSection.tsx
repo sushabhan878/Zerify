@@ -44,7 +44,10 @@ export default function ActiveCampaignsSection({ onNavigate }: ActiveCampaignsSe
         setCampaigns(formatted);
 
         const completedCampaigns = data.filter(
-          (p: any) => p.campaign?.status === 'COMPLETED' || p.campaign?.status === 'CANCELLED',
+          (p: any) => p.campaign?.status !== 'DELETED' && (
+            p.status === 'PARTICIPANT_COMPLETED' ||
+            (p.status === 'PARTICIPANT_ACTIVE' && ['COMPLETED', 'CANCELLED'].includes(p.campaign?.status))
+          ),
         );
         const statuses: Record<string, ReviewStatusResponse> = {};
         await Promise.all(
@@ -344,7 +347,7 @@ export default function ActiveCampaignsSection({ onNavigate }: ActiveCampaignsSe
       ) : (
         <div className="space-y-8 sm:space-y-10 pt-4">
           {filteredCampaigns.map((c) => {
-            const status = reviewStatuses[String(c.id)];
+            const status = c.campaignId ? reviewStatuses[c.campaignId] : undefined;
             const needsReview = status && !status.hasInfluencerReview;
             return (
               <div key={c.id}>
@@ -358,7 +361,7 @@ export default function ActiveCampaignsSection({ onNavigate }: ActiveCampaignsSe
                     <button
                       onClick={() => {
                         setReviewTargetCampaign({
-                          campaignId: String(c.id),
+                          campaignId: c.campaignId!,
                           brandName: c.brand,
                           brandId: '',
                         });

@@ -7,6 +7,8 @@ import CampaignPitchModal from '@/components/dashboard/influencer-views/campaign
 import { CampaignItem } from '@/components/dashboard/influencer-views/campaign-discovery/CampaignCard';
 import { mapDbCampaignToItem } from '@/components/dashboard/influencer-views/CampaignDiscoverySection';
 import { CampaignService } from '@/services/campaign.service';
+import { ApplicationService } from '@/services/application.service';
+import { accountStorageKey } from '@/lib/query-cache';
 import { slugify } from '@/utils/dashboardRoutes';
 import { ArrowLeft, Megaphone } from 'lucide-react';
 import LottieLoader from '@/components/ui/LottieLoader';
@@ -24,36 +26,50 @@ export default function CampaignBriefPage() {
   const [isSaved, setIsSaved] = useState(false);
 
   useEffect(() => {
+    let active = true;
     async function loadCampaign() {
       setIsLoading(true);
+      setCampaign(null);
       try {
-        const res = await CampaignService.discoverCampaigns({ limit: 100 });
-        const data = res?.campaigns || [];
-        if (Array.isArray(data)) {
-          const formattedList = data.map((d) => mapDbCampaignToItem(d, currency));
-          const matched = formattedList.find((c) => {
-            const cId = c.id.toLowerCase();
-            const cTitleSlug = slugify(c.title);
-            return (
-              cId === idParam ||
-              cTitleSlug === idParam ||
-              c.title.toLowerCase() === idParam ||
-              idParam.includes(cTitleSlug)
-            );
-          });
-          if (matched) {
-            setCampaign(matched);
-          }
+        const request = /^[0-9a-f-]{36}$/.test(idParam)
+          ? CampaignService.getCampaignDetails(idParam)
+          : CampaignService.discoverCampaigns({ search: idParam.replace(/-/g, ' '), limit: 50 })
+            .then((result) => result.campaigns.find((item) => slugify(item.title) === idParam));
+        const [result, applications] = await Promise.allSettled([request, ApplicationService.getMyApplications()]);
+        if (!active || result.status !== 'fulfilled' || !result.value) return;
+        const item = mapDbCampaignToItem(result.value, currency);
+        const application = applications.status === 'fulfilled'
+          ? applications.value.find((entry) => entry.campaignId === item.id && entry.status !== 'WITHDRAWN')
+          : undefined;
+        setCampaign(application ? { ...item, isApplied: true, applicationStatus: application.status } : item);
+        try {
+          const saved: string[] = JSON.parse(localStorage.getItem(accountStorageKey('zerify_saved_campaigns')) || '[]');
+          setIsSaved(Array.isArray(saved) && saved.includes(item.id));
+        } catch {
+          setIsSaved(false);
         }
-      } catch (err) {
-        console.warn('Could not load campaign:', err);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     }
 
-    loadCampaign();
+    void loadCampaign();
+    return () => { active = false; };
   }, [idParam, currency]);
+
+  const toggleSaved = () => {
+    if (!campaign) return;
+    try {
+      const key = accountStorageKey('zerify_saved_campaigns');
+      const saved = new Set<string>(JSON.parse(localStorage.getItem(key) ?? '[]'));
+      if (saved.has(campaign.id)) saved.delete(campaign.id);
+      else saved.add(campaign.id);
+      localStorage.setItem(key, JSON.stringify(Array.from(saved)));
+      setIsSaved(saved.has(campaign.id));
+    } catch {
+      setIsSaved(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -90,7 +106,7 @@ export default function CampaignBriefPage() {
       <CampaignDetailView
         campaign={campaign}
         isSaved={isSaved}
-        onToggleSave={() => setIsSaved((prev) => !prev)}
+        onToggleSave={toggleSaved}
         onBack={() => router.push('/dashboard/campaign-discovery')}
         onApply={(c) => setSelectedCampaignForPitch(c)}
       />
@@ -101,6 +117,7 @@ export default function CampaignBriefPage() {
         campaign={selectedCampaignForPitch}
         onSuccess={() => {
           setSelectedCampaignForPitch(null);
+          setCampaign((current) => current ? { ...current, isApplied: true, applicationStatus: 'APPLIED' } : null);
         }}
       />
     </div>

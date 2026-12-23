@@ -44,7 +44,7 @@ describe('campaign resource authorization', () => {
     const campaign = { ...application.campaign, brandProfile: { userId: 'brand', id: 'bp', companyName: 'Brand', escrowSetup: { billingEmail: 'private@example.com' }, user: { email: 'private@example.com' } },
       applications: [{ proposedAmount: 500 }], participants: [{ influencerProfile: { userId: 'creator' } }, { influencerProfile: { userId: 'other' } }] };
     repository.findCampaignById = jest.fn().mockResolvedValue(campaign);
-    const service = new CampaignService(repository, prisma, {} as any);
+    const service = new CampaignService(repository, prisma, {} as any, { reserveForStart: jest.fn() } as any);
     const publicView = await service.getCampaignDetails('campaign');
     expect(publicView.applications).toEqual([]);
     expect(publicView.participants).toEqual([]);
@@ -58,7 +58,7 @@ describe('campaign resource authorization', () => {
   it.each(['DRAFT', 'COMPLETED', 'CANCELLED', 'DELETED'])('does not start a %s campaign', async status => {
     const update = jest.fn();
     prisma.$transaction.mockImplementation(fn => fn({ $queryRaw: jest.fn(), campaign: { findUnique: jest.fn().mockResolvedValue({ status }), update } }));
-    await expect(new CampaignService(repository, prisma, {} as any).startCampaign('campaign')).rejects.toThrow('Cannot start');
+    await expect(new CampaignService(repository, prisma, {} as any, { reserveForStart: jest.fn() } as any).startCampaign('campaign')).rejects.toThrow('Cannot start');
     expect(update).not.toHaveBeenCalled();
   });
   it('advances only active assignments when starting a campaign', async () => {
@@ -68,7 +68,7 @@ describe('campaign resource authorization', () => {
       campaign: { findUnique: jest.fn().mockResolvedValue({ status: 'OPEN' }), update: jest.fn() },
       campaignParticipant: { updateMany: jest.fn(), findMany: active }, participantDeliverable: { updateMany: updateDeliverables },
     }));
-    await new CampaignService(repository, prisma, {} as any).startCampaign('campaign');
+    await new CampaignService(repository, prisma, {} as any, { reserveForStart: jest.fn() } as any).startCampaign('campaign');
     expect(active).toHaveBeenCalledWith(expect.objectContaining({ where: { campaignId: 'campaign', status: 'PARTICIPANT_ACTIVE' } }));
     expect(updateDeliverables).toHaveBeenCalledWith(expect.objectContaining({ where: { participantId: { in: ['active'] }, status: 'PENDING' } }));
   });

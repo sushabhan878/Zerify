@@ -1,9 +1,11 @@
+import { campaignApplicationAvailability } from './campaign-application-availability';
 import {
   Injectable,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { CampaignFundingService } from '../payment/campaign-funding.service';
 import { CampaignRepository } from './campaign.repository';
 import { CampaignLifecycleService } from './campaign-lifecycle.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
@@ -17,6 +19,7 @@ export class CampaignService {
     private readonly repository: CampaignRepository,
     private readonly prisma: PrismaService,
     private readonly lifecycle: CampaignLifecycleService,
+    private readonly funding: CampaignFundingService,
   ) {}
 
   private generateSlug(title: string): string {
@@ -233,9 +236,12 @@ export class CampaignService {
     if (!['OPEN', 'FILLING', 'ACTIVE', 'COMPLETED', 'PAUSED'].includes(campaign.status) && !ownParticipation.length) {
       throw new NotFoundException('Campaign not found');
     }
-    const { brandProfile, applications, participants, ...publicCampaign } = campaign;
+    const { brandProfile, applications, participants, finance, ...publicCampaign } = campaign;
     return {
       ...publicCampaign,
+      applicationAvailability: campaignApplicationAvailability(campaign),
+      isVerifiedBrand: Boolean(brandProfile.billingProfiles?.length),
+      isEscrowFunded: finance?.isFunded === true,
       brandProfile: {
         id: brandProfile.id, companyName: brandProfile.companyName, logoUrl: brandProfile.logoUrl,
         website: brandProfile.website, industry: brandProfile.industry, location: brandProfile.location,
@@ -250,23 +256,7 @@ export class CampaignService {
   }
 
   async publishCampaign(campaignId: string) {
-    const campaign = await this.repository.findCampaignById(campaignId);
-    if (!campaign) {
-      throw new NotFoundException('Campaign not found');
-    }
-
-    if (campaign.status !== CampaignStatus.DRAFT) {
-      throw new BadRequestException('Only DRAFT campaigns can be published');
-    }
-
-    // Required fields check before publish
-    if (!campaign.title || !campaign.description) {
-      throw new BadRequestException('Title and description are required to publish');
-    }
-
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.OPEN, {
-      publishedAt: new Date(),
-    });
+    return this.lifecycle.publish(campaignId);
   }
 
   async pauseCampaign(campaignId: string) {
@@ -280,7 +270,7 @@ export class CampaignService {
     }
 
 
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.PAUSED);
+    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.PAUSED, campaign.status);
   }
 
   async closeApplications(campaignId: string) {
@@ -290,25 +280,17 @@ export class CampaignService {
     }
 
     if (campaign.status === CampaignStatus.DELETED) throw new BadRequestException('Campaign has been deleted');
-    return this.repository.updateCampaignStatus(campaignId, campaign.status, {
+    return this.repository.updateCampaignStatus(campaignId, campaign.status, campaign.status, {
       applicationsClosedAt: new Date(),
     });
   }
 
   async cancelCampaign(campaignId: string) {
-    const campaign = await this.repository.findCampaignById(campaignId);
-    if (!campaign) {
-      throw new NotFoundException('Campaign not found');
-    }
+    return this.lifecycle.cancel(campaignId);
+  }
 
-    if (campaign.status === CampaignStatus.DELETED) throw new BadRequestException('Campaign has been deleted');
-    if (campaign.status === CampaignStatus.COMPLETED) {
-      throw new BadRequestException('Cannot cancel a completed campaign');
-    }
-
-    return this.repository.updateCampaignStatus(campaignId, CampaignStatus.CANCELLED, {
-      cancelledAt: new Date(),
-    });
+  getStartFunding(campaignId: string) {
+    return this.funding.getStartQuote(campaignId);
   }
 
   async startCampaign(campaignId: string) {
@@ -316,10 +298,13 @@ export class CampaignService {
       await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${campaignId} FOR UPDATE`;
       const campaign = await tx.campaign.findUnique({ where: { id: campaignId } });
       if (!campaign) throw new NotFoundException('Campaign not found');
-      if (campaign.status === CampaignStatus.ACTIVE) return campaign;
-      if (!['OPEN', 'FILLING', 'PAUSED'].includes(campaign.status)) {
+      if (!['OPEN', 'FILLING', 'PAUSED', 'ACTIVE'].includes(campaign.status)) {
         throw new BadRequestException(`Cannot start a ${campaign.status.toLowerCase()} campaign`);
       }
+      const confirmed = await tx.campaignParticipant.findMany({ where: { campaignId, status: 'CONFIRMED' } });
+      if (campaign.status === CampaignStatus.ACTIVE && !confirmed.length) return campaign;
+      await this.funding.reserveForStart(tx, campaign, confirmed);
+
       const updatedCampaign = await tx.campaign.update({ where: { id: campaignId }, data: {
         status: CampaignStatus.ACTIVE, startDate: campaign.startDate || new Date(),
       } });

@@ -8,15 +8,14 @@ import DealsKpiBanner from './deals/DealsKpiBanner';
 import DealsFilterBar, { DealsTabFilter } from './deals/DealsFilterBar';
 import DealCard from './deals/DealCard';
 import DealDetailModal from './deals/DealDetailModal';
-import DeliverablePreviewModal from './deals/DeliverablePreviewModal';
 import DealsLoadingSkeleton from './deals/DealsLoadingSkeleton';
-import { DealItem, mapParticipantToDealItem, MOCK_DEALS } from './deals/deal-types';
+import { DealItem, mapParticipantToDealItem } from './deals/deal-types';
 import { CampaignService } from '@/services/campaign.service';
 import { useCurrency } from '@/context/CurrencyContext';
 
 export default function ActiveDealsSection() {
   const router = useRouter();
-  const { format, convert } = useCurrency();
+  const { convert } = useCurrency();
   const [deals, setDeals] = useState<DealItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isTabSwitching, setIsTabSwitching] = useState(false);
@@ -27,9 +26,7 @@ export default function ActiveDealsSection() {
 
   // Modals state
   const [selectedDealForDetails, setSelectedDealForDetails] = useState<DealItem | null>(null);
-  const [selectedDealForPreview, setSelectedDealForPreview] = useState<DealItem | null>(null);
   const [campaignsList, setCampaignsList] = useState<{ id: string; title: string }[]>([]);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Fetch real deals and campaigns across all campaigns running by the brand
   const loadDealsAndCampaigns = useCallback(async () => {
@@ -94,44 +91,6 @@ export default function ActiveDealsSection() {
     router.push(`/dashboard/campaigns/${deal.campaignId}?tab=participants&collabId=${deal.id}`);
   };
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const handleApproveRelease = (deal: DealItem) => {
-    setDeals((prev) =>
-      prev.map((d) =>
-        d.id === deal.id
-          ? {
-              ...d,
-              status: 'COMPLETED',
-              stage: 'COMPLETED',
-              stageLabel: 'Contract Fulfilled & Escrow Released',
-              escrowStatus: 'RELEASED',
-              completedAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-            }
-          : d,
-      ),
-    );
-    const formattedAmt = format(convert(deal.agreedAmount, deal.agreedCurrency));
-    showToast(`Payment of ${formattedAmt} released from Escrow to ${deal.creator.name}.`);
-  };
-
-  const handleRequestEdits = (deal: DealItem, note?: string) => {
-    setDeals((prev) =>
-      prev.map((d) =>
-        d.id === deal.id
-          ? {
-              ...d,
-              stageLabel: 'Revisions Requested from Creator',
-            }
-          : d,
-      ),
-    );
-    showToast(`Revision request dispatched to ${deal.creator.name}.`);
-  };
-
   const handleTabChange = (tab: DealsTabFilter) => {
     setActiveTab(tab);
     setIsTabSwitching(true);
@@ -187,11 +146,6 @@ export default function ActiveDealsSection() {
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 px-4 py-3 rounded-2xl bg-purple-950/90 border border-purple-500/40 text-purple-200 text-xs font-bold shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-4">
-          {toastMessage}
-        </div>
-      )}
 
 
 
@@ -221,10 +175,7 @@ export default function ActiveDealsSection() {
             <DealCard
               key={deal.id}
               deal={deal}
-              onPreviewDraft={setSelectedDealForPreview}
               onViewDetails={setSelectedDealForDetails}
-              onApproveRelease={handleApproveRelease}
-              onRequestEdits={(d) => setSelectedDealForPreview(d)}
               onManageDeliverables={handleManageDeliverables}
             />
           ))}
@@ -249,14 +200,7 @@ export default function ActiveDealsSection() {
       <DealDetailModal
         deal={selectedDealForDetails}
         onClose={() => setSelectedDealForDetails(null)}
-        onApproveRelease={handleApproveRelease}
-      />
-
-      <DeliverablePreviewModal
-        deal={selectedDealForPreview}
-        onClose={() => setSelectedDealForPreview(null)}
-        onApprove={handleApproveRelease}
-        onRequestEdits={handleRequestEdits}
+        onManageDeliverables={handleManageDeliverables}
       />
     </div>
   );

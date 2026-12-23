@@ -15,6 +15,7 @@ export default function BrandReviewCard({ deliverable: d, onRefresh }: { deliver
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const latest = d.revisions?.[0];
+  const revisionLimitReached = d.revisionCount >= (d.requirements?.revisionLimit ?? 2);
 
 
   const act = async (decision: 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED' | 'VERIFY') => {
@@ -53,6 +54,9 @@ export default function BrandReviewCard({ deliverable: d, onRefresh }: { deliver
       </header>
 
       <ErrorNotice message={error} />
+      {revisionLimitReached && ['SUBMITTED', 'READY_TO_PUBLISH', 'PUBLISHED'].includes(d.status) && (
+        <p className="text-sm text-amber-300 light:text-amber-800">The agreed revision limit has been reached.</p>
+      )}
 
       {/* Campaign Requirements Checklist (Positioned on top before latest submission) */}
       <div className="space-y-1.5 text-xs text-slate-300 light:text-slate-700 pt-0.5 relative z-10">
@@ -120,7 +124,7 @@ export default function BrandReviewCard({ deliverable: d, onRefresh }: { deliver
           </ActionButton>
           <button
             type="button"
-            disabled={busy || !feedback.trim()}
+            disabled={busy || !feedback.trim() || revisionLimitReached}
             onClick={() => act('REVISION_REQUESTED')}
             className="rounded-xl border border-amber-500/30 px-4 py-2 text-sm font-semibold text-amber-200 hover:bg-amber-500/10 light:bg-amber-50 light:border-amber-300 light:text-amber-800 light:hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 transition"
           >
@@ -159,7 +163,7 @@ export default function BrandReviewCard({ deliverable: d, onRefresh }: { deliver
 
         <div className="border-t border-indigo-500/20 light:border-indigo-200 pt-3 mt-3">
           <label className="block text-sm text-slate-300 light:text-slate-700">
-            If verification fails, explain what needs to be changed:
+            Feedback for a publication revision or rejection
             <textarea
               className={`${input} mt-1`}
               value={feedback}
@@ -171,11 +175,19 @@ export default function BrandReviewCard({ deliverable: d, onRefresh }: { deliver
           </label>
           <button
             type="button"
-            disabled={busy || !feedback.trim()}
+            disabled={busy || !feedback.trim() || revisionLimitReached}
             onClick={() => act('REVISION_REQUESTED')}
             className="mt-2 rounded-xl border border-amber-500/30 px-3.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/10 light:bg-amber-50 light:border-amber-300 light:text-amber-800 light:hover:bg-amber-100 disabled:opacity-50 transition"
           >
             Request publication revision
+          </button>
+          <button
+            type="button"
+            disabled={busy || !feedback.trim()}
+            onClick={() => act('REJECTED')}
+            className="ml-2 mt-2 rounded-xl border border-rose-500/30 px-3.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/10 light:border-rose-300 light:text-rose-800 disabled:opacity-50 transition"
+          >
+            Reject publication
           </button>
         </div>
       </div>
