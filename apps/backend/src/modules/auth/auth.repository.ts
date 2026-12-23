@@ -40,41 +40,48 @@ export class AuthRepository {
     return result.count === 1;
   }
 
-  async upsertEmailVerification(email: string, code: string, expiresAt: Date) {
-    const cleanEmail = email.trim().toLowerCase();
-    return (this.prisma as any).emailVerification.upsert({
-      where: { email: cleanEmail },
-      create: {
-        email: cleanEmail,
-        code,
-        expiresAt,
-        isVerified: false,
+  async issueEmailVerification(email: string, code: string, expiresAt: Date, resendBefore: Date) {
+    const data = { code, expiresAt, isVerified: false, verifiedAt: null, failedAttempts: 0 };
+    const updated = await this.prisma.emailVerification.updateMany({
+      where: {
+        email,
+        OR: [
+          { isVerified: false, expiresAt: { lte: resendBefore } },
+          { isVerified: true, expiresAt: { lte: new Date() } },
+        ],
       },
-      update: {
-        code,
-        expiresAt,
-        isVerified: false,
-        verifiedAt: null,
-      },
+      data,
     });
+    if (updated.count === 1) return true;
+
+    try {
+      await this.prisma.emailVerification.create({ data: { email, ...data } });
+      return true;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
+      throw error;
+    }
   }
 
   async findEmailVerification(email: string) {
-    const cleanEmail = email.trim().toLowerCase();
-    return (this.prisma as any).emailVerification.findUnique({
-      where: { email: cleanEmail },
-    });
+    return this.prisma.emailVerification.findUnique({ where: { email } });
   }
 
-  async markEmailVerified(email: string) {
-    const cleanEmail = email.trim().toLowerCase();
-    return (this.prisma as any).emailVerification.update({
-      where: { email: cleanEmail },
-      data: {
-        isVerified: true,
-        verifiedAt: new Date(),
-      },
-    });
+  async verifyEmailChallenge(email: string, code: string, maxAttempts: number) {
+    const [result] = await this.prisma.$queryRaw<{ verifiedAt: Date | null }[]>`
+      UPDATE "email_verifications"
+      SET "isVerified" = ("code" = ${code}),
+          "verifiedAt" = CASE WHEN "code" = ${code} THEN CURRENT_TIMESTAMP ELSE NULL END,
+          "failedAttempts" = "failedAttempts" + CASE WHEN "code" = ${code} THEN 0 ELSE 1 END,
+          "code" = CASE WHEN "code" = ${code} THEN '' ELSE "code" END,
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "email" = ${email}
+        AND NOT "isVerified"
+        AND "expiresAt" > CURRENT_TIMESTAMP
+        AND "failedAttempts" < ${maxAttempts}
+      RETURNING "verifiedAt"
+    `;
+    return result?.verifiedAt ?? null;
   }
 
   async deleteEmailVerification(email: string) {
