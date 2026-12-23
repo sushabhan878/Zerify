@@ -37,13 +37,13 @@ Environment: copy `apps/backend/.env.example` and `apps/frontend/.env.example` t
 2. **Payment state comes from the provider**, never from the client or a redirect. Only an explicit success counts as paid; unknown statuses stay pending.
 3. **Every new route needs a guard.** There is no global auth guard. Add `JwtAuthGuard` plus an ownership guard for any resource addressed by id.
 4. **Every request body needs a `class-validator` DTO.** The global pipe uses `whitelist: true`, so undecorated properties are silently removed.
-5. **Database:** the migration history is incomplete (it cannot rebuild the schema). Never run `prisma migrate reset`, drop data, or point `prisma db push` at a shared database without the owner's approval.
+5. **Database:** every schema change ships with a migration; CI replays them and fails on drift. Never run `prisma migrate reset`, drop data, or point `prisma db push` at a shared database without the owner's approval.
 6. **Secrets** stay in `.env`. Never print, commit or copy them into docs, tests or logs.
-7. **Deploys and merges are human decisions.** Do not push to `main`; open a pull request.
+7. **Deploys and merges are human decisions.** Do not push to `main`. `dev` is the active development branch; releases are a pull request from `dev` into `main`.
 
 ## Workflow
 
-- Branch: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
+- Branch from `dev` and open pull requests into `dev`: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(payment): keep unknown payouts pending`.
 - A change is done when `npm run lint`, `npm test` and `npm run build` pass, and behaviour changes have tests.
 - Record significant design decisions as an ADR in `docs/adr` (start from `template.md`).

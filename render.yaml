@@ -25,6 +25,8 @@ services:
         sync: false
       - key: SOCIAL_ENCRYPTION_SECRET
         sync: false
+      - key: BROWSER_PROXY_RATE_LIMIT_SECRET
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
