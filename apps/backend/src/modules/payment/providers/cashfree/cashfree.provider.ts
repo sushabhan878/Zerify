@@ -577,11 +577,13 @@ export class CashfreePaymentProvider implements PaymentProvider {
       });
 
       const data = response?.data ?? response;
-      const status = (data?.status || 'SUCCESS').toUpperCase();
+      // Only an explicit SUCCESS counts as paid. Anything unrecognised stays PENDING,
+      // so it is neither marked complete nor refunded.
+      const status = String(data?.status ?? response?.status ?? '').toUpperCase();
       const refId = String(data?.referenceId || data?.transferId || input.transferId);
 
       return {
-        status: status === 'FAILED' ? 'FAILED' : 'SUCCESS',
+        status: status === 'SUCCESS' ? 'SUCCESS' : status === 'FAILED' ? 'FAILED' : 'PENDING',
         referenceId: refId,
         raw: data,
       };
