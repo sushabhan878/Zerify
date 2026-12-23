@@ -1036,12 +1036,35 @@ export class SocialRepository {
     });
   }
 
-  async findAllConnectedAccounts(): Promise<SocialAccount[]> {
+  async findConnectedAccountsForSync(afterId: string | undefined, take: number) {
     return this.prisma.socialAccount.findMany({
       where: {
         status: SocialAccountStatus.CONNECTED,
+        id: afterId ? { gt: afterId } : undefined,
+        accessToken: { notIn: ['', 'initial_registration_token', 'placeholder_token'] },
       },
+      orderBy: { id: 'asc' },
+      take,
+      select: { id: true, customData: true },
     });
+  }
+
+  async acquireSocialSyncLease(owner: string) {
+    return (await this.prisma.$executeRaw`
+      INSERT INTO "social_scheduler_leases" ("name", "owner", "expiresAt")
+      VALUES ('social-sync', ${owner}, CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+      ON CONFLICT ("name") DO UPDATE
+        SET "owner" = EXCLUDED."owner", "expiresAt" = EXCLUDED."expiresAt"
+        WHERE "social_scheduler_leases"."expiresAt" <= CURRENT_TIMESTAMP
+    `) === 1;
+  }
+
+  async renewSocialSyncLease(owner: string) {
+    return (await this.prisma.$executeRaw`
+      UPDATE "social_scheduler_leases"
+      SET "expiresAt" = CURRENT_TIMESTAMP + INTERVAL '5 minutes'
+      WHERE "name" = 'social-sync' AND "owner" = ${owner} AND "expiresAt" > CURRENT_TIMESTAMP
+    `) === 1;
   }
 
   async pruneOldMediaContent(socialAccountId: string, keepLimit = 25): Promise<void> {
