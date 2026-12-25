@@ -1,0 +1,20 @@
+# Only the Next.js apps and shared packages are needed. Keep secrets and local work out of uploads.
+.env
+.env.*
+!.env.example
+*.local.md
+.next
+.next-*
+.turbo
+.agents
+.claude
+.freebuff
+.kilo
+dist
+brag-output/**/*
+!brag-output/**/package.json
+zerify-demo-video/**/*
+!zerify-demo-video/package.json
+/doc
+/docs
+/infrastructure

@@ -19,6 +19,17 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: noStore });
 }
 
+// Each host overwrites its own header at ingress, so clients cannot forge it there.
+// Elsewhere the headers are untrusted and ignored.
+function trustedClientIp(headers: Headers) {
+  if (process.env.VERCEL === '1') return headers.get('x-vercel-forwarded-for');
+  if (process.env.AMPLIFY_DEPLOYMENT_ID) {
+    // "address:port"; IPv6 addresses are not bracketed.
+    return headers.get('cloudfront-viewer-address')?.replace(/:\d+$/, '') ?? null;
+  }
+  return null;
+}
+
 function setSession(response: NextResponse, token?: string) {
   const attributes = {
     secure: process.env.NODE_ENV === 'production',
@@ -59,8 +70,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       if (value) headers.set(name, value);
     }
     const proxySecret = process.env.BROWSER_PROXY_RATE_LIMIT_SECRET;
-    // Vercel overwrites this header at ingress. Ignore it on self-hosted deployments.
-    const clientIp = process.env.VERCEL === '1' ? request.headers.get('x-vercel-forwarded-for') : null;
+    const clientIp = trustedClientIp(request.headers);
     if (proxySecret && clientIp && isIP(clientIp)) {
       const timestamp = Date.now().toString();
       const proof = createHmac('sha256', proxySecret)
