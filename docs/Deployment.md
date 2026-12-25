@@ -79,6 +79,7 @@
 | Variable | Description |
 |----------|-------------|
 | `SOCIAL_ENCRYPTION_SECRET` | AES-256-GCM key for OAuth token encryption |
+| `SOCIAL_SYNC_ENABLED` | Set to `false` to stop this server syncing social accounts (scheduled, webhook and the Sync button); on by default |
 
 #### Payment (Cashfree)
 | Variable | Description |

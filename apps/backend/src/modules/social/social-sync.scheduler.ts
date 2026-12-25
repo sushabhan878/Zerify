@@ -21,6 +21,10 @@ export class SocialSyncScheduler implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (this.timer) return;
+    if (process.env.SOCIAL_SYNC_ENABLED === 'false') {
+      this.logger.warn('Scheduled social sync is off (SOCIAL_SYNC_ENABLED=false)');
+      return;
+    }
     this.timer = setInterval(() => {
       void this.run().catch((error) => this.logger.error('Scheduled social sync failed', error));
     }, INTERVAL_MS);
