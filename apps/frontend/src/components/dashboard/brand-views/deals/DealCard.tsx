@@ -11,18 +11,13 @@ import { normalizeCurrency } from '@/utils/currency';
 
 interface DealCardProps {
   deal: DealItem;
-  onPreviewDraft: (deal: DealItem) => void;
   onViewDetails: (deal: DealItem) => void;
-  onApproveRelease?: (deal: DealItem) => void;
-  onRequestEdits?: (deal: DealItem) => void;
-  onManageDeliverables?: (deal: DealItem) => void;
+  onManageDeliverables: (deal: DealItem) => void;
 }
 
 export default function DealCard({
   deal,
-  onPreviewDraft,
   onViewDetails,
-  onApproveRelease,
   onManageDeliverables,
 }: DealCardProps) {
   const { currency, format, convert } = useCurrency();
@@ -176,11 +171,7 @@ export default function DealCard({
           <div className="flex items-center justify-end pt-1" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => {
-                if (onManageDeliverables) {
-                  onManageDeliverables(deal);
-                } else {
-                  onPreviewDraft(deal);
-                }
+                onManageDeliverables(deal);
               }}
               type="button"
               className="group/manage inline-flex items-center gap-2 py-1 px-1 rounded-lg text-xs sm:text-sm font-bold text-purple-400 hover:text-purple-300 light:text-purple-700 light:hover:text-purple-900 transition-colors duration-200 cursor-pointer select-none"

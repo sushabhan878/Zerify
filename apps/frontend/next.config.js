@@ -9,7 +9,8 @@ const nextConfig = {
   outputFileTracingRoot: require('path').resolve(__dirname, '../..'),
   reactStrictMode: true,
   env: {
-    NEXT_PUBLIC_API_URL: normalizedApiUrl,
+    NEXT_PUBLIC_API_URL: '/api/backend',
+    ZERIFY_BACKEND_URL: normalizedApiUrl,
     NEXT_PUBLIC_WS_URL: normalizedWsUrl,
   },
   images: {

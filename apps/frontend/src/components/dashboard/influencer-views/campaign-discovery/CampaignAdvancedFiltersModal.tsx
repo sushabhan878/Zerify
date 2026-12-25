@@ -251,8 +251,8 @@ export default function CampaignAdvancedFiltersModal({
                   className="rounded border-white/20 light:border-slate-300 text-purple-600 focus:ring-purple-500 w-4 h-4"
                 />
                 <div>
-                  <span className="text-xs font-bold text-white light:text-slate-900 block">Escrow Protected Only</span>
-                  <span className="text-[10.5px] text-slate-400 light:text-slate-500 block">Funds pre-funded into escrow</span>
+                  <span className="text-xs font-bold text-white light:text-slate-900 block">Funded campaigns only</span>
+                  <span className="text-[10.5px] text-slate-400 light:text-slate-500 block">Funding has been recorded in Zerify</span>
                 </div>
               </label>
             </div>

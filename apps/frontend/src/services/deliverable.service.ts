@@ -88,6 +88,10 @@ export const DeliverableService = {
     return apiRequest(`/participants/${participantId}/complete`, { method: 'POST' });
   },
 
+  async settleParticipant(participantId: string) {
+    return apiRequest<{ credited: boolean }>(`/participants/${participantId}/settle`, { method: 'POST' });
+  },
+
   async cancelParticipant(participantId: string) {
     return apiRequest(`/participants/${participantId}/cancel`, { method: 'POST' });
   },

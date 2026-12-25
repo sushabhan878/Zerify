@@ -49,6 +49,16 @@ export default function SettingsSection({
   });
 
   React.useEffect(() => {
+    const selectLinkedTab = () => {
+      const tab = window.location?.hash.slice(1) ?? '';
+      if (TAB_ORDER.includes(tab as TabType)) setActiveTab(tab as TabType);
+    };
+    selectLinkedTab();
+    window.addEventListener('hashchange', selectLinkedTab);
+    return () => window.removeEventListener('hashchange', selectLinkedTab);
+  }, []);
+
+  React.useEffect(() => {
     if (initialData) {
       setProfileData(initialData);
     }

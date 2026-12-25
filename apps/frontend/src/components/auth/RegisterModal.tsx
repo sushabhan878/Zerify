@@ -1,5 +1,6 @@
 'use client';
 
+import { clearLegacyCredentials } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
@@ -10,7 +11,6 @@ import RegisterBrandStep from './subcomponents/RegisterBrandStep';
 import RegisterInfluencerStep from './subcomponents/RegisterInfluencerStep';
 import RegisterSuccessScreen from './subcomponents/RegisterSuccessScreen';
 import { isPublicEmail } from '@/lib/email-validator';
-import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast';
 import { authenticateWithGoogle } from '@/lib/google-auth';
 
@@ -25,7 +25,6 @@ export default function RegisterModal({
   setStep: externalSetStep,
   onStepChange,
 }: RegisterModalProps = {}) {
-  const router = useRouter();
   const { toastSuccess } = useToast();
   const [internalStep, setInternalStep] = useState<1 | 2 | 3 | 4>(1);
   const step = externalStep !== undefined ? externalStep : internalStep;
@@ -71,6 +70,7 @@ export default function RegisterModal({
   const [pricingRange, setPricingRange] = useState('₹10,000 - ₹50,000');
 
   const [loading, setLoading] = useState(false);
+  const [successDestination, setSuccessDestination] = useState('/dashboard/onboarding');
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -137,13 +137,10 @@ export default function RegisterModal({
         return;
       }
 
-      if (res.accessToken) {
-        localStorage.setItem('zerify_token', res.accessToken);
-        document.cookie = `zerify_token=${res.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-        if (res.user) {
-          localStorage.setItem('zerify_user', JSON.stringify(res.user));
-        }
+      if (res.user) {
+        localStorage.setItem('zerify_user', JSON.stringify(res.user));
         localStorage.setItem('zerify_preferred_currency', currency);
+        clearLegacyCredentials();
         window.dispatchEvent(new Event('zerify_auth_change'));
 
         toastSuccess(
@@ -153,10 +150,8 @@ export default function RegisterModal({
           'Google Authentication'
         );
 
+        setSuccessDestination(res.isNewUser ? '/dashboard/onboarding' : '/dashboard');
         setStep(4);
-        setTimeout(() => {
-          router.replace('/dashboard');
-        }, 1500);
         return;
       }
 
@@ -215,7 +210,7 @@ export default function RegisterModal({
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, verificationToken }),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -224,21 +219,16 @@ export default function RegisterModal({
         throw new Error(errorText || 'Registration failed. Please check your credentials.');
       }
 
-      if (data.accessToken) {
-        localStorage.setItem('zerify_token', data.accessToken);
-        document.cookie = `zerify_token=${data.accessToken}; path=/; max-age=604800; SameSite=Lax`;
-      }
       if (data.user) {
         localStorage.setItem('zerify_user', JSON.stringify(data.user));
       }
       localStorage.setItem('zerify_preferred_currency', currency);
 
+      clearLegacyCredentials();
       window.dispatchEvent(new Event('zerify_auth_change'));
-      toastSuccess('Account created successfully! Redirecting to your dashboard...', 'Welcome to Zerify');
+      toastSuccess('Account created successfully!', 'Welcome to Zerify');
+      setSuccessDestination('/dashboard/onboarding');
       setStep(4);
-      setTimeout(() => {
-        router.replace('/dashboard');
-      }, 1800);
     } catch (err: any) {
       setErrorMessage(err.message || 'Registration failed. Please check your credentials.');
     } finally {
@@ -309,7 +299,7 @@ export default function RegisterModal({
             />
           )}
 
-          {step === 4 && <RegisterSuccessScreen role={role} />}
+          {step === 4 && <RegisterSuccessScreen role={role} destination={successDestination} />}
         </AnimatePresence>
       </div>
     </div>

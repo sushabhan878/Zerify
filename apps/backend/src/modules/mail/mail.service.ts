@@ -85,7 +85,6 @@ export class MailService {
     code: string,
     role?: string,
   ): Promise<{ success: boolean; previewUrl?: string; error?: string }> {
-    const from = this.configService.get<string>('EMAIL_FROM') || 'Zerify <notifications@zerify.in>';
     const isBrand = role === 'BRAND';
     const roleLabel = isBrand ? 'Brand & Agency' : 'Creator & Influencer';
 
@@ -173,13 +172,33 @@ export class MailService {
       this.logger.log(`[DEV OTP] Verification OTP queued for ${to} (role: ${role || 'UNKNOWN'}): ${code}`);
     }
 
+    return this.sendEmail(to, subject, text, html, true);
+  }
+
+  sendPasswordResetLink(to: string, link: string, expiresInMinutes: number) {
+    const text = [
+      'Use the link below to reset your Zerify password.',
+      link,
+      `The link expires in ${expiresInMinutes} minutes. If you did not request this, ignore this email.`,
+    ].join('\n\n');
+    return this.sendEmail(to, 'Reset your Zerify password', text);
+  }
+
+  private async sendEmail(
+    to: string,
+    subject: string,
+    text: string,
+    html?: string,
+    allowDevelopmentPreview = false,
+  ): Promise<{ success: boolean; previewUrl?: string; error?: string }> {
+    const from = this.configService.get<string>('EMAIL_FROM') || 'Zerify <notifications@zerify.in>';
+
     // 1. Try Resend REST API if API key is provided (No react-dom/server dependency required)
     const resendApiKey = this.configService.get<string>('RESEND_API_KEY');
     let resendError: string | null = null;
 
     if (resendApiKey) {
       try {
-        const fromAddress = this.configService.get<string>('EMAIL_FROM') || 'Zerify <notifications@zerify.in>';
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -188,7 +207,7 @@ export class MailService {
           },
           signal: AbortSignal.timeout(10000),
           body: JSON.stringify({
-            from: fromAddress,
+            from,
             to: [to],
             subject,
             text,
@@ -202,7 +221,7 @@ export class MailService {
           this.logger.error(`Resend API Error: ${errMsg}`);
           resendError = errMsg;
         } else {
-          this.logger.log(`Verification email sent successfully via Resend API to ${to} (ID: ${data.id})`);
+          this.logger.log(`Email sent successfully via Resend API to ${to} (ID: ${data.id})`);
           return { success: true };
         }
       } catch (err: any) {
@@ -222,7 +241,7 @@ export class MailService {
           text,
           html,
         });
-        this.logger.log(`Verification email sent successfully via SMTP to ${to} (MessageId: ${info.messageId})`);
+        this.logger.log(`Email sent successfully via SMTP to ${to} (MessageId: ${info.messageId})`);
         return { success: true };
       } catch (err: any) {
         this.logger.error(`SMTP delivery failed: ${err.message}`);
@@ -236,7 +255,7 @@ export class MailService {
     }
 
     // 3. In non-production only, fall back to Ethereal mock preview
-    if (!this.isProductionEnv) {
+    if (allowDevelopmentPreview && !this.isProductionEnv) {
       try {
         const etherealTransporter = await this.getActiveTransporter();
         if (etherealTransporter) {

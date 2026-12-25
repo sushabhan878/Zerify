@@ -74,11 +74,7 @@ export default function CreatorDetailsTab({ initialData, onSaveSuccess }: Creato
   useEffect(() => {
     async function loadCreatorDetails() {
       try {
-        const token = localStorage.getItem('zerify_token');
         const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
 
         const res = await fetch(`${apiUrl}/influencer/profile`, { headers });
         if (res.ok) {
@@ -122,13 +118,9 @@ export default function CreatorDetailsTab({ initialData, onSaveSuccess }: Creato
     };
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/influencer/creator-details`, {
         method: 'PUT',

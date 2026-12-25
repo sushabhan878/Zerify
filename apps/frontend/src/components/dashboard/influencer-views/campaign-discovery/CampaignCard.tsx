@@ -42,13 +42,23 @@ export interface CampaignItem {
   audienceMatchScore: number;
   nicheMatchScore: number;
   isVerifiedBrand: boolean;
-  isEscrowGuaranteed: boolean;
+  isEscrowFunded: boolean;
+  applicationAvailability?: { isOpen: boolean; reason?: string };
   requirements: string[];
   dos: string[];
   donts: string[];
   moodboardImages?: string[];
   isApplied?: boolean;
   applicationStatus?: string;
+}
+
+export function closedApplicationReason(campaign: CampaignItem): string | undefined {
+  if (campaign.applicationAvailability?.isOpen === false) {
+    return campaign.applicationAvailability.reason || 'Applications for this campaign are closed.';
+  }
+  if (campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline') {
+    return 'The application deadline for this campaign has passed.';
+  }
 }
 
 interface CampaignCardProps {
@@ -287,14 +297,14 @@ export default function CampaignCard({
             <CheckCircle2 className="w-4 h-4 text-emerald-400 light:text-emerald-600 group-hover/applied:scale-125 group-hover/applied:rotate-12 transition-transform duration-200 shrink-0" />
             <span>Applied</span>
           </button>
-        ) : campaign.daysRemaining === 0 && campaign.deadline !== 'Rolling Deadline' ? (
+        ) : closedApplicationReason(campaign) ? (
           <button
             type="button"
             disabled
             className="w-full py-3 px-4 rounded-2xl bg-slate-800/60 light:bg-slate-100 border border-slate-700/50 light:border-slate-200 text-slate-400 light:text-slate-500 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-75"
           >
             <Clock className="w-3.5 h-3.5 text-slate-500" />
-            <span>Applications Closed</span>
+            <span>{closedApplicationReason(campaign)}</span>
           </button>
         ) : (
           <button

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   Campaign,
@@ -34,6 +34,12 @@ export const INBOUND_APPLICATIONS_WHERE = {
   ],
 };
 
+export const verifiedBrandBilling = {
+  where: { gstRegistrations: { some: { internalVerificationStatus: 'VERIFIED' as const } } },
+  select: { id: true },
+  take: 1,
+};
+
 @Injectable()
 export class CampaignRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -59,8 +65,10 @@ export class CampaignRepository {
       include: {
         product: true,
         requirement: true,
+        finance: { select: { isFunded: true } },
         brandProfile: {
           include: {
+            billingProfiles: verifiedBrandBilling,
             user: {
               select: { id: true, name: true, email: true },
             },
@@ -169,14 +177,18 @@ export class CampaignRepository {
     });
   }
 
-  async updateCampaignStatus(id: string, status: CampaignStatus, extraData: Prisma.CampaignUpdateInput = {}) {
-    return this.prisma.campaign.update({
-      where: { id, status: { not: CampaignStatus.DELETED } },
-      data: {
-        status,
-        ...extraData,
-      },
-    });
+  async updateCampaignStatus(id: string, status: CampaignStatus, previousStatus: CampaignStatus, extraData: Prisma.CampaignUpdateInput = {}) {
+    try {
+      return await this.prisma.campaign.update({
+        where: { id, status: previousStatus },
+        data: { status, ...extraData },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('The campaign changed. Refresh before trying again.');
+      }
+      throw error;
+    }
   }
 
   async deleteCampaign(id: string) {
@@ -209,7 +221,7 @@ export class CampaignRepository {
   // ----------------------------------------------------
   async discoverCampaigns(params: {
     where: Prisma.CampaignWhereInput;
-    orderBy: Prisma.CampaignOrderByWithRelationInput;
+    orderBy: Prisma.CampaignOrderByWithRelationInput | Prisma.CampaignOrderByWithRelationInput[];
     skip: number;
     take: number;
   }) {
@@ -228,10 +240,12 @@ export class CampaignRepository {
               industry: true,
               location: true,
               completionPercentage: true,
+              billingProfiles: verifiedBrandBilling,
             },
           },
           product: true,
           requirement: true,
+          finance: { select: { isFunded: true } },
           deliverables: true,
           _count: {
             select: {

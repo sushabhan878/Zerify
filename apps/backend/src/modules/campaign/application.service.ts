@@ -1,3 +1,4 @@
+import { campaignApplicationAvailability } from './campaign-application-availability';
 import {
   Injectable,
   NotFoundException,
@@ -7,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { CampaignRepository, INBOUND_APPLICATIONS_WHERE } from './campaign.repository';
 import { CreateApplicationDto } from './dto/create-application.dto';
-import { ApplicationStatus, CampaignStatus, ParticipantStatus, OfferStatus, Prisma } from '@prisma/client';
+import { ApplicationStatus, ParticipantStatus, OfferStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { OutboxService } from '../messaging/outbox.service';
 import {
@@ -127,23 +128,8 @@ export class ApplicationService {
       throw new NotFoundException('Campaign not found');
     }
 
-    if (![CampaignStatus.OPEN, CampaignStatus.FILLING, CampaignStatus.ACTIVE].includes(campaign.status as any)) {
-      throw new BadRequestException('Campaign is not open for applications');
-    }
-
-    if (campaign.applicationDeadline) {
-      const deadline = new Date(campaign.applicationDeadline);
-      if (deadline.getUTCHours() === 0 && deadline.getUTCMinutes() === 0 && deadline.getUTCSeconds() === 0) {
-        deadline.setUTCHours(23, 59, 59, 999);
-      }
-      if (new Date().getTime() > deadline.getTime()) {
-        throw new BadRequestException('Application deadline for this campaign has passed');
-      }
-    }
-
-    if (campaign.applicationsClosedAt) {
-      throw new BadRequestException('Applications for this campaign have been closed');
-    }
+    const availability = campaignApplicationAvailability(campaign);
+    if (!availability.isOpen) throw new BadRequestException(availability.reason);
 
     // Verify or resolve connected social account for this user
     let socialAccount = dto.socialAccountId
@@ -158,6 +144,10 @@ export class ApplicationService {
           },
         })
       : null;
+
+    if (dto.socialAccountId && !socialAccount) {
+      throw new BadRequestException('The selected social account is no longer connected. Choose another account.');
+    }
 
     if (!socialAccount) {
       const userAccounts = await this.prisma.socialAccount.findMany({
@@ -222,9 +212,8 @@ export class ApplicationService {
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${campaignId} FOR UPDATE`;
         const currentCampaign = await tx.campaign.findUniqueOrThrow({ where: { id: campaignId } });
-        if (!['OPEN', 'FILLING', 'ACTIVE'].includes(currentCampaign.status) || currentCampaign.applicationsClosedAt) {
-          throw new BadRequestException('Campaign is no longer open for applications');
-        }
+        const currentAvailability = campaignApplicationAvailability(currentCampaign);
+        if (!currentAvailability.isOpen) throw new BadRequestException(currentAvailability.reason);
         const currentApplication = await tx.campaignApplication.findUnique({ where: {
           campaignId_socialAccountId: { campaignId, socialAccountId: socialAccount.id },
         } });

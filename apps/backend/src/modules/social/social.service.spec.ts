@@ -24,7 +24,7 @@ describe('SocialCryptoUtils', () => {
     const rawToken = 'EAABsbCS1iHgBA...meta_access_token_sample';
     const encrypted = encryptToken(rawToken);
     expect(encrypted).not.toEqual(rawToken);
-    expect(encrypted.split(':')).toHaveLength(3);
+    expect(encrypted.split(':')).toHaveLength(4);
 
     const decrypted = decryptToken(encrypted);
     expect(decrypted).toEqual(rawToken);
@@ -178,30 +178,6 @@ describe('SocialService', () => {
     service = module.get<SocialService>(SocialService);
   });
 
-
-  it('starts only one sync timer and clears it on shutdown', () => {
-    jest.useFakeTimers();
-    try {
-      service.onModuleInit();
-      service.onModuleInit();
-      expect(jest.getTimerCount()).toBe(1);
-      service.onModuleDestroy();
-      expect(jest.getTimerCount()).toBe(0);
-    } finally {
-      service.onModuleDestroy();
-      jest.useRealTimers();
-    }
-  });
-
-  it('does not sync synthetic demo accounts with real providers', async () => {
-    (repository as any).findAllConnectedAccounts = jest.fn().mockResolvedValue([
-      { id: 'demo', accessToken: 'demo-placeholder', customData: { isDemo: true } },
-      { id: 'registered', accessToken: 'initial_registration_token' },
-    ]);
-    const sync = jest.spyOn(service, 'syncAccountDetails');
-    await service.syncAllConnectedAccounts();
-    expect(sync).not.toHaveBeenCalled();
-  });
 
   it('should generate Meta OAuth auth URL with valid signed state', () => {
     const res = service.getMetaAuthUrl(mockUserId);

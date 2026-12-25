@@ -124,9 +124,23 @@ pm2 start dist/main.js --name zerify-api
 # Development
 npx prisma migrate dev --name description
 
-# Production (apply pending migrations)
+# Fresh databases and databases with a matching Prisma migration history
 npx prisma migrate deploy
 ```
+
+Run these commands from `apps/backend`. CI replays the full history into an
+empty PostgreSQL database and checks it against the Prisma schema.
+
+For an existing database previously managed with `prisma db push`, first
+take a backup and rehearse the cutover on a restored copy. Check the migration
+status and compare the database to the current schema using
+`npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code`.
+If the schemas match, use `prisma migrate resolve --applied <name>` for each of
+the existing schema's migrations that is absent from the database history.
+Verify with `prisma migrate status` before deploying. A database with drift
+requires a data-preserving reconciliation on the restored copy before
+baselining. The restored historical migration stops if retired creator fields
+still contain values so that the cutover can preserve them.
 
 ### Health Check
 ```

@@ -27,7 +27,7 @@ import {
   ExternalLink,
   Bookmark,
 } from 'lucide-react';
-import { CampaignItem } from './CampaignCard';
+import { CampaignItem, closedApplicationReason } from './CampaignCard';
 import LottieLoader from '@/components/ui/LottieLoader';
 import { useCurrency } from '@/context/CurrencyContext';
 
@@ -196,6 +196,8 @@ export default function CampaignDetailView({
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 light:text-emerald-600" />
                 <span>Applied</span>
               </button>
+            ) : closedApplicationReason(campaign) ? (
+              <span className="text-sm text-amber-300 light:text-amber-800">{closedApplicationReason(campaign)}</span>
             ) : (
               <button
                 onClick={() => onApply(campaign)}
@@ -437,18 +439,19 @@ export default function CampaignDetailView({
           </div>
         </div>
 
-        {/* 9. Smart Escrow Protection Guarantee */}
-        <div className="p-5 rounded-2xl bg-slate-950/80 light:bg-purple-50/70 border border-purple-500/25 light:border-purple-200 flex items-start sm:items-center gap-4 shadow-lg light:shadow-sm">
-          <ShieldCheck className="w-8 h-8 text-purple-400 light:text-purple-600 shrink-0" />
-          <div className="space-y-1">
-            <span className="text-sm font-bold text-white light:text-slate-900 block">
-              Zerify 100% Escrow Protection Guaranteed
-            </span>
-            <span className="text-xs text-slate-400 light:text-slate-600 block leading-relaxed">
-              Campaign compensation is pre-funded into Zerify smart escrow before content creation begins. Once your submitted deliverables are approved, funds are immediately deposited into your creator wallet without delays.
-            </span>
+        {campaign.isEscrowFunded && (
+          <div className="p-5 rounded-2xl bg-slate-950/80 light:bg-purple-50/70 border border-purple-500/25 light:border-purple-200 flex items-start sm:items-center gap-4 shadow-lg light:shadow-sm">
+            <ShieldCheck className="w-8 h-8 text-purple-400 light:text-purple-600 shrink-0" />
+            <div className="space-y-1">
+              <span className="text-sm font-bold text-white light:text-slate-900 block">
+                Campaign funding confirmed
+              </span>
+              <span className="text-xs text-slate-400 light:text-slate-600 block leading-relaxed">
+                The brand has funded this campaign through Zerify. Review the compensation in your offer before accepting.
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </motion.div>
   );

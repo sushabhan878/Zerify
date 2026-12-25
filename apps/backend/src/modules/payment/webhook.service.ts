@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, BadRequestException } from '@nestjs/common';
-import { PayoutStatus, Prisma, RefundStatus, WebhookProcessingStatus } from '@prisma/client';
+import { PayoutStatus, Prisma, RefundStatus, WebhookEvent, WebhookProcessingStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PaymentRepository } from './payment.repository';
 import { PaymentService } from './payment.service';
@@ -95,30 +95,24 @@ export class WebhookService {
       `${providerId}:${providerEventId ?? ''}:${request.rawBody}`,
     );
 
-    const existing = await this.repository.findWebhookEventByHash(eventHash);
-    if (existing) {
-      if (existing.processingStatus === WebhookProcessingStatus.PROCESSED) {
-        this.logger.debug(`Webhook ${eventHash} already processed; acknowledging`);
-        return { status: 'DUPLICATE', id: existing.id };
-      }
-      // Only one caller may claim a stalled event; everyone else acks. This is
-      // what stops two concurrent retries from paying out twice.
-      const claimed = await this.repository.claimWebhookEvent(existing.id);
-      if (!claimed) {
-        return { status: 'IN_PROGRESS', id: existing.id };
-      }
-      return this.process(claimed);
-    }
+    let stored = await this.repository.findWebhookEventByHash(eventHash);
+    if (stored) return this.process(stored);
 
-    // 3. Persist before processing.
-    const stored = await this.repository.createWebhookEvent({
-      provider: providerId,
-      eventType,
-      providerEventId,
-      eventHash,
-      payload: event as unknown as Prisma.InputJsonValue,
-      signatureValid: true,
-    });
+    try {
+      stored = await this.repository.createWebhookEvent({
+        provider: providerId,
+        eventType,
+        providerEventId,
+        eventHash,
+        payload: event as unknown as Prisma.InputJsonValue,
+        signatureValid: true,
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      const existing = await this.repository.findWebhookEventByHash(eventHash);
+      if (!existing) throw error;
+      return this.process(existing);
+    }
 
     // Also persist into dedicated CashfreeWebhookEvent table
     await this.prisma.cashfreeWebhookEvent.create({
@@ -142,25 +136,34 @@ export class WebhookService {
    * being lost — after {@link MAX_WEBHOOK_ATTEMPTS} it moves to DEAD_LETTER
    * for human review.
    */
-  private async process(stored: any) {
+  private async process(stored: WebhookEvent) {
+    if (stored.processingStatus === WebhookProcessingStatus.PROCESSED) {
+      return { status: 'DUPLICATE', id: stored.id };
+    }
+    if (stored.processingStatus === WebhookProcessingStatus.DEAD_LETTER) {
+      return { status: 'DEAD_LETTER', id: stored.id };
+    }
+    if (!await this.repository.claimWebhookEvent(stored.id, stored.attempts, MAX_WEBHOOK_ATTEMPTS)) {
+      return { status: 'IN_PROGRESS', id: stored.id };
+    }
+    const attempts = stored.attempts + 1;
     try {
       await this.dispatch(stored);
-      await this.repository.updateWebhookEvent(stored.id, {
+      await this.repository.finishWebhookAttempt(stored.id, attempts, {
         processingStatus: WebhookProcessingStatus.PROCESSED,
         processedAt: new Date(),
         lastError: null,
       });
       return { status: 'PROCESSED', id: stored.id };
     } catch (error) {
-      const attempts = (stored.attempts ?? 0) + 1;
       const dead = attempts >= MAX_WEBHOOK_ATTEMPTS;
 
       this.logger.error(
         `Webhook ${stored.id} (${stored.eventType}) failed on attempt ${attempts}: ${(error as Error).message}`,
       );
 
-      await this.repository.updateWebhookEvent(stored.id, {
-        attempts,
+      await this.repository.finishWebhookAttempt(stored.id, attempts, {
+        processedAt: null,
         processingStatus: dead
           ? WebhookProcessingStatus.DEAD_LETTER
           : WebhookProcessingStatus.FAILED,
@@ -282,6 +285,7 @@ export class WebhookService {
 
   /** Replays events that failed, e.g. from an admin action or a cron sweep. */
   async retryStalledEvents(take = 20) {
+    await this.repository.deadLetterExhaustedWebhookEvents(MAX_WEBHOOK_ATTEMPTS);
     const stalled = await this.repository.findStalledWebhookEvents(MAX_WEBHOOK_ATTEMPTS, take);
     const results = [];
     for (const event of stalled) {

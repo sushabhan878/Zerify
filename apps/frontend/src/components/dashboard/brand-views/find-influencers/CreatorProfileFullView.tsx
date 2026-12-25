@@ -9,6 +9,8 @@ import ProfileMainInfo from './profile/ProfileMainInfo';
 import ProfileBookingCard from './profile/ProfileBookingCard';
 import ProfileAnalytics from './profile/ProfileAnalytics';
 import ProfileReviews from './profile/ProfileReviews';
+import { useApiQuery } from '@/hooks/useApiQuery';
+import type { CreatorProfileReviews } from '@/services/review.service';
 import ProfileSimilarInfluencers from './profile/ProfileSimilarInfluencers';
 
 interface CreatorProfileFullViewProps {
@@ -26,6 +28,7 @@ export default function CreatorProfileFullView({
   onToggleBookmark,
   onSelectCreator,
 }: CreatorProfileFullViewProps) {
+  const reviews = useApiQuery<CreatorProfileReviews>(`/reviews/influencer/${encodeURIComponent(creator.id)}`, Boolean(creator.id));
   return (
     <motion.div
       initial={{ opacity: 0, y: 14 }}
@@ -49,7 +52,7 @@ export default function CreatorProfileFullView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start pt-2">
         {/* Left Column (~65-70%): Profile Info, Top Creator Badge, Bio */}
         <div className="lg:col-span-2">
-          <ProfileMainInfo creator={creator} />
+          <ProfileMainInfo creator={creator} reviewSummary={reviews.data} />
         </div>
 
         {/* Right Column (~30-35%): Sticky Pricing & Booking Card */}
@@ -65,7 +68,7 @@ export default function CreatorProfileFullView({
 
       {/* 5. Full-Width Reviews Section (After Analytics) */}
       <div className="w-full">
-        <ProfileReviews creator={creator} />
+        <ProfileReviews data={reviews.data} isLoading={reviews.isPending} hasError={reviews.isError} onRetry={() => void reviews.refetch()} />
       </div>
 
       {/* 6. Full-Width Bottom Section: Similar Influencers & Related Categories */}

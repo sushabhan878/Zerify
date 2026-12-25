@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsOptional, Min, ValidateNested } from 'class-validator';
+import { IsIn, IsNumber, IsString, IsOptional, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -38,7 +38,7 @@ export class AddMoneyDto {
     default: 'INR',
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['INR'], { message: 'Only INR deposits are supported' })
   currency?: string;
 
   @ApiPropertyOptional({

@@ -1,5 +1,11 @@
-import { Controller, Post, Body, Get, Query, Res, UseGuards, Req } from '@nestjs/common';
-import { Response } from 'express';
+import { Controller, Post, HttpCode, Body, Get, Query, Res, UseGuards, Req } from '@nestjs/common';
+import { Request, Response } from 'express';
+import { CompletePasswordResetDto, RequestPasswordResetDto } from './dto/password-recovery.dto';
+import { PasswordRecoveryService } from './password-recovery.service';
+import { OnboardingService } from './onboarding.service';
+import { JwtService } from '@nestjs/jwt';
+import { AuthRepository } from './auth.repository';
+import { JwtPayload } from './strategies/jwt.strategy';
 import { AuthService } from './auth.service';
 import { SocialService } from '../social/social.service';
 import { RegisterBrandDto } from './dto/register-brand.dto';
@@ -18,7 +24,25 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly socialService: SocialService,
+    private readonly passwordRecovery: PasswordRecoveryService,
+    private readonly onboarding: OnboardingService,
+    private readonly authRepository: AuthRepository,
+    private readonly jwtService: JwtService,
   ) {}
+
+  @Post('password-reset/request')
+  @HttpCode(202)
+  @ApiOperation({ summary: 'Request a password reset email' })
+  requestPasswordReset(@Body() dto: RequestPasswordResetDto) {
+    return this.passwordRecovery.request(dto.email);
+  }
+
+  @Post('password-reset/complete')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Set a new password using a single-use recovery link' })
+  completePasswordReset(@Body() dto: CompletePasswordResetDto) {
+    return this.passwordRecovery.complete(dto.token, dto.password);
+  }
 
   // Email Verification Endpoints
   @Post('send-verification-otp')
@@ -174,6 +198,34 @@ export class AuthController {
         `${frontendBaseUrl}/login?error=${encodeURIComponent(err.message || 'Google authentication error')}`,
       );
     }
+  }
+
+  @Get('onboarding/progress')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read progress towards a first campaign or application' })
+  getOnboardingProgress(@Req() req: any) {
+    return this.onboarding.progress(req.user.id, req.user.role);
+  }
+
+  @Post('logout')
+  @UseGuards(JwtAuthGuard)
+  async logout(@Req() req: Request & { sessionClaims: JwtPayload }) {
+    const { jti, exp } = req.sessionClaims;
+    if (jti && exp) await this.authRepository.revokeSession(jti, new Date(exp * 1000));
+    return { success: true };
+  }
+
+  @Post('realtime-ticket')
+  @UseGuards(JwtAuthGuard)
+  async realtimeTicket(@Req() req: Request & { sessionClaims: JwtPayload }) {
+    const { sub, jti } = req.sessionClaims;
+    return {
+      token: this.jwtService.sign({ sub, sessionId: jti }, {
+        audience: 'zerify-realtime',
+        expiresIn: '1m',
+      }),
+    };
   }
 
   @Get('me')

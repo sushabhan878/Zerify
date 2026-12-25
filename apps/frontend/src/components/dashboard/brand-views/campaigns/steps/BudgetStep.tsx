@@ -735,7 +735,7 @@ export default function BudgetStep({ formData, onChange }: BudgetStepProps) {
             </span>
           </h5>
           <p className="text-[11px] text-slate-400 light:text-slate-500 mt-1 leading-relaxed">
-            Campaign funds are held safely in Zerify Escrow upon offer acceptance and only released to creators after you review and approve their submitted deliverables.
+            Fund the campaign before creators start paid work. Agreed creator fees are credited after the required approvals and verification.
           </p>
         </div>
       </div>

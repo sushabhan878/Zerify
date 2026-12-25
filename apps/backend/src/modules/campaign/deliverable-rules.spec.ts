@@ -1,3 +1,4 @@
+import { isDeadlinePast } from './deliverable-rules';
 import { detectMediaType, isDeliverableComplete, normalizeSocialUrl, rulesOf } from './deliverable-rules';
 
 describe('deliverable rules', () => {
@@ -32,4 +33,10 @@ describe('deliverable rules', () => {
     expect(detectMediaType(Buffer.from('0000ftypisom0000'))).toBe('video/mp4');
     expect(detectMediaType(Buffer.from('0000ftypqt  0000'))).toBe('video/quicktime');
   });
+});
+
+it('keeps date-only deadlines open through the agreed UTC day and preserves explicit times', () => {
+  expect(isDeadlinePast('2026-08-01', Date.parse('2026-08-01T23:59:59Z'))).toBe(false);
+  expect(isDeadlinePast('2026-08-01', Date.parse('2026-08-02T00:00:00Z'))).toBe(true);
+  expect(isDeadlinePast('2026-08-01T10:00:00Z', Date.parse('2026-08-01T10:00:01Z'))).toBe(true);
 });

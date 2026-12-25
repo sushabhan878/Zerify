@@ -8,7 +8,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { OfferService } from './offer.service';
-import { CreateOfferDto } from './dto/create-offer.dto';
+import { AcceptOfferDto, CreateOfferDto } from './dto/create-offer.dto';
 import { InviteCreatorDto } from './dto/invite-creator.dto';
 import { CounterOfferDto } from './dto/counter-offer.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -43,8 +43,8 @@ export class OfferController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Influencer accepts offer and joins campaign' })
-  async acceptOffer(@Req() req: any, @Param('offerId') offerId: string) {
-    return this.offerService.acceptOffer(req.user.id, offerId);
+  async acceptOffer(@Req() req: any, @Param('offerId') offerId: string, @Body() dto: AcceptOfferDto) {
+    return this.offerService.acceptOffer(req.user.id, offerId, dto?.expectedUpdatedAt);
   }
 
   @Post('offers/:offerId/decline')

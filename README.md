@@ -9,8 +9,8 @@ Zerify connects brands directly with creators. Send briefs, manage invitations, 
 ![Zerify Platform Hero](./zerify-hero.png)
 
 [![Turborepo](https://img.shields.io/badge/Turborepo-v2.0-ef4444?style=flat-square&logo=turborepo)](https://turbo.build/)
-[![Next.js](https://img.shields.io/badge/Next.js-14_App_Router-black?style=flat-square&logo=next.js)](https://nextjs.org/)
-[![NestJS](https://img.shields.io/badge/NestJS-v10-e0234e?style=flat-square&logo=nestjs)](https://nestjs.com/)
+[![Next.js](https://img.shields.io/badge/Next.js-15_App_Router-black?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![NestJS](https://img.shields.io/badge/NestJS-v11-e0234e?style=flat-square&logo=nestjs)](https://nestjs.com/)
 [![Prisma](https://img.shields.io/badge/Prisma-v5-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io/)
 [![PostgreSQL](https://img.shields.io/badge/Neon-PostgreSQL-4169E1?style=flat-square&logo=postgresql)](https://neon.tech/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
@@ -23,7 +23,7 @@ Zerify connects brands directly with creators. Send briefs, manage invitations, 
 ## 🌟 Features Overview
 
 - 🎯 **Direct Brand-Creator Marketplace**: Connect brands directly with vetted influencers across Instagram, YouTube, TikTok, X, and LinkedIn.
-- 🎨 **Glassmorphic & Animated Interface**: Next.js 14 frontend built with TailwindCSS, Framer Motion direction-aware tab animations, and custom scrollbars.
+- 🎨 **Glassmorphic & Animated Interface**: Next.js 15 frontend built with TailwindCSS, Framer Motion direction-aware tab animations, and custom scrollbars.
 - 🏗️ **NestJS Modular Architecture**: Enterprise-ready backend API (`/api/v1`) using Dependency Injection, `class-validator` DTOs, and global exception filters.
 - 🗄️ **Neon PostgreSQL & Prisma ORM**: Relational schema powering User Authentication, Influencer Profiles, Connected Accounts, Past Deliverables, and Payment Details.
 - ☁️ **Cloudinary Media Engine**: High-performance image uploads (avatars) and PDF pitch deck proposal uploads up to 20MB.
@@ -54,7 +54,7 @@ Zerify/
 │   │   │       └── vip-access/  # VIP Waitlist Module
 │   │   └── test/                # Jest Integration Tests
 │   │
-│   └── frontend/                # Next.js 14 Frontend App (Port 3000)
+│   └── frontend/                # Next.js 15 Frontend App (Port 3000)
 │       ├── public/              # Static Assets & Hero Banners
 │       └── src/
 │           ├── app/             # App Router Pages (/dashboard, /auth, etc.)
@@ -185,3 +185,7 @@ npx tsc --noEmit -p apps/frontend/tsconfig.json
 ## 📄 License
 
 This project is licensed under the MIT License.
+
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for layout, commands and engineering rules, and [SECURITY.md](.github/SECURITY.md) to report a vulnerability.

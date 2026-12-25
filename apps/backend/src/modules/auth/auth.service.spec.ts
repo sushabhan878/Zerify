@@ -22,14 +22,16 @@ describe('AuthService', () => {
         email: 'agency@zerify.com',
         code: '123456',
         isVerified: true,
+        verifiedAt: new Date(100),
         expiresAt: new Date(Date.now() + 600000),
       }),
       deleteEmailVerification: jest.fn().mockResolvedValue(null),
-      upsertEmailVerification: jest.fn().mockResolvedValue(null),
-      markEmailVerified: jest.fn().mockResolvedValue(null),
+      issueEmailVerification: jest.fn().mockResolvedValue(true),
+      verifyEmailChallenge: jest.fn().mockResolvedValue(null),
     };
 
     jwtService = {
+      verify: jest.fn((email) => ({ email, verifiedAt: 100, purpose: 'email-registration' }) as never),
       sign: jest.fn().mockReturnValue('mocked-jwt-access-token'),
     };
 
@@ -58,6 +60,7 @@ describe('AuthService', () => {
     await expect(
       service.registerBrand({
         email: 'mybrand@gmail.com',
+        verificationToken: 'mybrand@gmail.com',
         password: 'password123',
         name: 'Brand Owner',
       }),
@@ -68,6 +71,7 @@ describe('AuthService', () => {
     await expect(
       service.registerBrand({
         email: 'mybrand@yahoo.com',
+        verificationToken: 'mybrand@yahoo.com',
         password: 'password123',
         name: 'Brand Owner',
       }),
@@ -80,6 +84,7 @@ describe('AuthService', () => {
     await expect(
       service.registerBrand({
         email: 'brand@corporate.com',
+        verificationToken: 'brand@corporate.com',
         password: 'password123',
         name: 'Brand Owner',
       }),
@@ -91,6 +96,7 @@ describe('AuthService', () => {
     (authRepository.createBrandUser as jest.Mock).mockResolvedValue({
       id: 'brand-user-uuid',
       email: 'agency@zerify.com',
+      verificationToken: 'agency@zerify.com',
       password: 'hashedpassword',
       role: UserRole.BRAND,
       isEmailVerified: true,
@@ -102,6 +108,7 @@ describe('AuthService', () => {
 
     const result = await service.registerBrand({
       email: 'agency@zerify.com',
+      verificationToken: 'agency@zerify.com',
       password: 'password123',
       name: 'Agency Leader',
       companyName: 'Zerify Agency',
@@ -119,11 +126,13 @@ describe('AuthService', () => {
       email: 'creator@zerify.com',
       code: '123456',
       isVerified: true,
+        verifiedAt: new Date(100),
       expiresAt: new Date(Date.now() + 600000),
     });
     (authRepository.createInfluencerUser as jest.Mock).mockResolvedValue({
       id: 'creator-user-uuid',
       email: 'creator@zerify.com',
+      verificationToken: 'creator@zerify.com',
       password: 'hashedpassword',
       role: UserRole.INFLUENCER,
       isEmailVerified: true,
@@ -141,6 +150,7 @@ describe('AuthService', () => {
 
     const result = await service.registerInfluencer({
       email: 'creator@zerify.com',
+      verificationToken: 'creator@zerify.com',
       password: 'password123',
       name: 'Creator Star',
       handle: '@creator',
@@ -167,7 +177,7 @@ describe('AuthService', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(authRepository.upsertEmailVerification).toHaveBeenCalled();
+    expect(authRepository.issueEmailVerification).toHaveBeenCalled();
     expect(mailService.sendVerificationOtp).toHaveBeenCalled();
   });
 

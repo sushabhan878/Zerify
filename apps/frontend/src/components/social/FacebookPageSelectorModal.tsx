@@ -42,9 +42,7 @@ export default function FacebookPageSelectorModal({
     setLoading(true);
     setError(null);
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
     const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const queryUrl = `${apiUrl}/social/facebook/pages`;
 
@@ -123,9 +121,7 @@ export default function FacebookPageSelectorModal({
     setError(null);
 
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch(`${apiUrl}/social/facebook/pages/select`, {
         method: 'POST',

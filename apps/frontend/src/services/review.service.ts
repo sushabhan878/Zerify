@@ -33,6 +33,7 @@ export interface CampaignReviewItem {
 
 export interface ReviewStatusResponse {
   hasBrandReview: boolean;
+  reviewedInfluencerIds: string[];
   hasInfluencerReview: boolean;
 }
 
@@ -53,6 +54,16 @@ export interface SubmitReviewPayload {
 export interface AverageRating {
   averageRating: number;
   totalReviews: number;
+}
+
+export interface CreatorProfileReviews extends AverageRating {
+  reviews: {
+    id: string;
+    overallRating: number;
+    comment: string | null;
+    submittedAt: string | null;
+    brandName: string | null;
+  }[];
 }
 
 export class ReviewService {

@@ -116,13 +116,11 @@ export default function SearchCreatorsSection() {
   useEffect(() => {
     async function loadInfluencersFromDb() {
       try {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
         const res = await fetch(`${apiUrl}/influencer/discovery`, {
           headers: {
             'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
         });
 
@@ -215,7 +213,6 @@ export default function SearchCreatorsSection() {
               const savedRes = await fetch(`${apiUrl}/brand/saved-creators`, {
                 headers: {
                   'Content-Type': 'application/json',
-                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
                 },
               });
               if (savedRes.ok) {

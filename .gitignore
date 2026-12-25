@@ -42,3 +42,8 @@ coverage/
 #aws Infrastructure
 Infrastructure/
 ecosystem.config.js
+
+# Local agent state and private audit notes
+.claude/settings.local.json
+CLAUDE.local.md
+AUDIT.local.md

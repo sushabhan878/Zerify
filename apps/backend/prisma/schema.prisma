@@ -14,6 +14,14 @@ enum UserRole {
   INFLUENCER
 }
 
+model RevokedSession {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("revoked_sessions")
+}
+
 model User {
   id             String             @id @default(uuid())
   email          String             @unique
@@ -52,6 +60,7 @@ model EmailVerification {
   code       String
   expiresAt  DateTime
   isVerified Boolean   @default(false)
+  failedAttempts Int     @default(0)
   verifiedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
@@ -1629,7 +1638,7 @@ model CampaignFinance {
   refundedAmountMinor    BigInt @default(0)
   paidOutAmountMinor     BigInt @default(0)
 
-  // Derived: fundedAmount - platformFee - paidOut - refunded
+  // Projection of the campaign funds ledger account.
   remainingAmountMinor BigInt @default(0)
 
   isFunded Boolean   @default(false)
@@ -2047,3 +2056,11 @@ model GstVerificationAttempt {
 }
 
 
+
+model SocialSchedulerLease {
+  name      String   @id
+  owner     String
+  expiresAt DateTime
+
+  @@map("social_scheduler_leases")
+}

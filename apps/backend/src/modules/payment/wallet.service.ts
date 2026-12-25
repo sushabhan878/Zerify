@@ -904,6 +904,9 @@ export class WalletService {
           vpa: cleanUpi,
           cardNumber: cleanCard,
         });
+        if (payoutResult.status === 'FAILED') {
+          throw new Error('Cashfree reported the transfer as failed');
+        }
       } catch (payoutErr: any) {
         // Compensate wallet reservation on Cashfree dispatch failure
         await this.prisma.$transaction(async (tx) => {
@@ -1120,6 +1123,9 @@ export class WalletService {
           vpa: cleanUpi,
           cardNumber: cleanCard,
         });
+        if (payoutResult.status === 'FAILED') {
+          throw new Error('Cashfree reported the transfer as failed');
+        }
       } catch (payoutErr: any) {
         // Compensate reserved ledger balance and mark payout FAILED on dispatch error
         await this.prisma.$transaction(async (tx) => {

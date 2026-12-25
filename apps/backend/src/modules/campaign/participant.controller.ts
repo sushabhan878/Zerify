@@ -63,6 +63,22 @@ export class ParticipantController {
     return this.participantService.completeParticipant(req.user.id, participantId);
   }
 
+  @Get('participants/:participantId/settlement-quote')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Quote funding needed for a completed creator collaboration' })
+  getSettlementQuote(@Req() req: any, @Param('participantId') participantId: string) {
+    return this.participantService.getSettlementQuote(req.user.id, participantId);
+  }
+
+  @Post('participants/:participantId/settle')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Credit a completed creator collaboration from campaign funds' })
+  settleParticipant(@Req() req: any, @Param('participantId') participantId: string) {
+    return this.participantService.settleParticipant(req.user.id, participantId);
+  }
+
   @Post('participants/:participantId/cancel')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

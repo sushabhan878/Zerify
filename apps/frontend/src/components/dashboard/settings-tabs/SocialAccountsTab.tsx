@@ -269,11 +269,7 @@ export default function SocialAccountsTab({ initialData, onSaveSuccess }: Social
   // Fetch saved connected accounts from DB on mount and after OAuth redirect
   const fetchAccounts = useCallback(async () => {
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       // Fetch both profile and raw social accounts concurrently
       const [profileRes, socialRes] = await Promise.allSettled([
@@ -311,13 +307,9 @@ export default function SocialAccountsTab({ initialData, onSaveSuccess }: Social
     setIsSaving(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`${apiUrl}/influencer/social-accounts`, {
         method: 'PUT',

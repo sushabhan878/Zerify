@@ -1,5 +1,6 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import LottieLoader from '@/components/ui/LottieLoader';
@@ -9,7 +10,7 @@ export default function AppPage() {
 
   useEffect(() => {
     try {
-      const storedToken = localStorage.getItem('zerify_token');
+      const storedToken = browserSessionScope();
       const storedUser = localStorage.getItem('zerify_user');
 
       if (storedToken && storedUser) {

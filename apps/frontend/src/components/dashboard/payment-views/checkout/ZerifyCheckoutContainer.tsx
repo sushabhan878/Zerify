@@ -1,9 +1,11 @@
 'use client';
 
+import { browserSessionScope } from '@/lib/browser-session';
 import { cachedFetch as fetch } from '@/lib/cached-fetch';
 import React, { useState } from 'react';
 import { X, QrCode, Smartphone, CreditCard, Lock, Loader2, Building2 } from 'lucide-react';
 import { useCurrency } from '@/context/CurrencyContext';
+import { formatCurrency } from '@/utils/currency';
 import { useToast } from '@/components/ui/Toast';
 import Floating3DCardsAnimation from './Floating3DCardsAnimation';
 import CardPaymentTab from './CardPaymentTab';
@@ -40,20 +42,12 @@ export default function ZerifyCheckoutContainer({
   grossAmount,
   zerifyFee,
 }: ZerifyCheckoutContainerProps) {
-  const { format } = useCurrency();
+  const { format: walletFormat } = useCurrency();
+  const format = React.useCallback((amount: number, options?: Parameters<typeof formatCurrency>[2]) => (
+    campaignId ? formatCurrency(amount, 'INR', options) : walletFormat(amount, options)
+  ), [campaignId, walletFormat]);
   const { toastSuccess, toastError } = useToast();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-
-  // Resilient token resolver (checks localStorage, cookies, with dev sandbox fallback)
-  const getAuthToken = React.useCallback((): string => {
-    if (typeof window === 'undefined') return '';
-    const local = localStorage.getItem('zerify_token') || localStorage.getItem('token');
-    if (local) return local;
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:zerify_token|token)=([^;]*)/);
-    if (cookieMatch) return decodeURIComponent(cookieMatch[1]);
-
-    return '';
-  }, []);
 
   // Amount is strictly locked from pre-selection
   const effectiveAmount = fixedAmount ?? initialAmount;
@@ -89,9 +83,9 @@ export default function ZerifyCheckoutContainer({
   // Saved payment identifiers are read from the backend into component memory.
   React.useEffect(() => {
     setIsEnteringNewUpi(true);
-    const token = getAuthToken();
+    const token = browserSessionScope();
     if (token) {
-      fetch(`${apiUrl}/wallet`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${apiUrl}/wallet`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.savedUpiIds) && data.savedUpiIds.length > 0) {
@@ -102,15 +96,15 @@ export default function ZerifyCheckoutContainer({
         })
         .catch(() => {});
     }
-  }, [apiUrl, getAuthToken]);
+  }, [apiUrl]);
 
   const handleDeleteSavedUpi = async (idToDelete: string) => {
     const nextList = savedUpiIds.filter((id) => id !== idToDelete);
-    const token = getAuthToken();
+    const token = browserSessionScope();
     if (!token) return;
     const response = await fetch(`${apiUrl}/wallet/saved-upi/delete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json'},
       body: JSON.stringify({ upiId: idToDelete }),
     }).catch(() => null);
     if (!response?.ok) return;
@@ -164,20 +158,13 @@ export default function ZerifyCheckoutContainer({
   // - 18% GST / Tax = 18% of Platform Fee
   // - Final payable amount = Base + Platform Fee + GST
   const isEscrowPayment = Boolean(campaignId);
-  const baseEscrowAmount = effectiveAmount;
-  const platformFee = isEscrowPayment ? Math.round(baseEscrowAmount * 0.07 * 100) / 100 : 0;
-  const gstTax = isEscrowPayment ? Math.round(platformFee * 0.18 * 100) / 100 : 0;
-  const totalAmountToPay = isEscrowPayment
-    ? Math.round((baseEscrowAmount + platformFee + gstTax) * 100) / 100
-    : effectiveAmount;
+  const totalAmountToPay = effectiveAmount;
 
   // Background polling for Dynamic QR Code payments
   const startQrPolling = React.useCallback((paymentId: string) => {
     if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
-    const token = getAuthToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Authorization: token ? `Bearer ${token}` : '',
     };
     const isWalletTopup = !campaignId;
     const verifyEndpoint = isWalletTopup
@@ -205,7 +192,7 @@ export default function ZerifyCheckoutContainer({
         console.warn('QR polling error:', err);
       }
     }, 2500);
-  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess, getAuthToken]);
+  }, [campaignId, apiUrl, totalAmountToPay, format, toastSuccess, onSuccess]);
 
   const qrGeneratedForAmountRef = React.useRef<number | null>(null);
   const isGeneratingQrRef = React.useRef(false);
@@ -222,10 +209,8 @@ export default function ZerifyCheckoutContainer({
     setIsGeneratingQr(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
       const isWalletTopup = !campaignId;
       const endpoint = isWalletTopup
@@ -295,10 +280,8 @@ export default function ZerifyCheckoutContainer({
     const targetId = overrideId || activePaymentId || activeQrPaymentId;
     if (!targetId) return;
     try {
-      const token = getAuthToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
       const isWalletTopup = !campaignId;
       const endpoint = isWalletTopup
@@ -395,10 +378,8 @@ export default function ZerifyCheckoutContainer({
     setTimeLeftSeconds(300);
 
     try {
-      const token = getAuthToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: token ? `Bearer ${token}` : '',
       };
 
       const isCard = activeTab === 'CARD';
@@ -855,9 +836,6 @@ export default function ZerifyCheckoutContainer({
               grossAmount={grossAmount}
               zerifyFee={zerifyFee}
               isEscrow={isEscrowPayment}
-              baseEscrowAmount={baseEscrowAmount}
-              platformFee={platformFee}
-              gstTax={gstTax}
             />
 
             {/* Total Amount Row */}

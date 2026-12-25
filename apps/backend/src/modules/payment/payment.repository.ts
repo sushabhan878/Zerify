@@ -194,9 +194,9 @@ export class PaymentRepository {
   ) {
     // Serialize concurrent creation inside an active transaction so Postgres
     // never hits P2002 + 25P02 aborted-transaction errors.
-    if (typeof (client as any).$queryRaw === 'function') {
+    if (typeof client.$executeRaw === 'function') {
       const lockKey = `fa:${params.ownerType}:${params.ownerId ?? ''}:${params.accountType}:${params.currency}`;
-      await (client as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     }
 
     const existing = await client.financialAccount.findFirst({
@@ -479,47 +479,51 @@ export class PaymentRepository {
     return client.webhookEvent.create({ data });
   }
 
-  async updateWebhookEvent(
-    id: string,
-    data: Prisma.WebhookEventUpdateInput,
-    client: PrismaLike = this.prisma,
-  ) {
-    return client.webhookEvent.update({ where: { id }, data });
+  async finishWebhookAttempt(id: string, attempt: number, data: Prisma.WebhookEventUpdateManyMutationInput) {
+    return this.prisma.webhookEvent.updateMany({
+      where: { id, attempts: attempt, processingStatus: WebhookProcessingStatus.PROCESSING },
+      data,
+    });
   }
 
-  /**
-   * Atomically takes ownership of an event for processing.
-   *
-   * The status filter is the concurrency control: two simultaneous deliveries
-   * of the same event result in exactly one winner, and the loser gets `null`
-   * rather than a second execution of the side effects (TRD §13).
-   */
-  async claimWebhookEvent(id: string, client: PrismaLike = this.prisma) {
-    const result = await client.webhookEvent.updateMany({
-      where: {
-        id,
-        processingStatus: { in: [WebhookProcessingStatus.PENDING, WebhookProcessingStatus.FAILED] },
-      },
+  async claimWebhookEvent(id: string, previousAttempts: number, maxAttempts: number) {
+    const result = await this.prisma.webhookEvent.updateMany({
+      where: { ...this.claimableWebhookEvents(), id, attempts: { equals: previousAttempts, lt: maxAttempts } },
       data: {
         processingStatus: WebhookProcessingStatus.PROCESSING,
         attempts: { increment: 1 },
+        // While processing, this is the claim time. On success it becomes the completion time.
+        processedAt: new Date(),
       },
     });
-
-    if (result.count === 0) return null;
-    return client.webhookEvent.findUnique({ where: { id } });
+    return result.count === 1;
   }
 
-  /** Requeues events that were accepted but never finished processing. */
-  async findStalledWebhookEvents(maxAttempts = 5, take = 20, client: PrismaLike = this.prisma) {
-    return client.webhookEvent.findMany({
-      where: {
-        processingStatus: { in: [WebhookProcessingStatus.PENDING, WebhookProcessingStatus.FAILED] },
-        attempts: { lt: maxAttempts },
-      },
+  async deadLetterExhaustedWebhookEvents(maxAttempts: number) {
+    await this.prisma.webhookEvent.updateMany({
+      where: { ...this.claimableWebhookEvents(), attempts: { gte: maxAttempts } },
+      data: { processingStatus: WebhookProcessingStatus.DEAD_LETTER, processedAt: null },
+    });
+  }
+
+  async findStalledWebhookEvents(maxAttempts: number, take: number) {
+    return this.prisma.webhookEvent.findMany({
+      where: { ...this.claimableWebhookEvents(), attempts: { lt: maxAttempts } },
       orderBy: { receivedAt: 'asc' },
       take,
     });
+  }
+
+  private claimableWebhookEvents(): Prisma.WebhookEventWhereInput {
+    const staleBefore = new Date(Date.now() - 15 * 60 * 1000);
+    return {
+      signatureValid: true,
+      OR: [
+        { processingStatus: { in: [WebhookProcessingStatus.PENDING, WebhookProcessingStatus.FAILED] } },
+        { processingStatus: WebhookProcessingStatus.PROCESSING, processedAt: { lte: staleBefore } },
+        { processingStatus: WebhookProcessingStatus.PROCESSING, processedAt: null, receivedAt: { lte: staleBefore } },
+      ],
+    };
   }
 
   async listWebhookEvents(

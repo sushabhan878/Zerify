@@ -210,7 +210,7 @@ export class PaymentController {
   @Post('campaigns/:campaignId/finance/settle')
   @UseGuards(JwtAuthGuard, CampaignBrandGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Settle a funded campaign: split funds into payables, fees and tax' })
+  @ApiOperation({ summary: 'Credit outstanding verified collaborations from confirmed campaign funds' })
   async settle(@Req() req: any, @Param('campaignId') campaignId: string) {
     return this.campaignFinanceService.settle({
       campaignId,
@@ -221,7 +221,7 @@ export class PaymentController {
   @Post('campaigns/:campaignId/finance/attribute-payable')
   @UseGuards(JwtAuthGuard, CampaignBrandGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Attribute settled payable to a confirmed influencer' })
+  @ApiOperation({ summary: 'Attribute a legacy settled balance to a completed collaboration' })
   async attributePayable(@Param('campaignId') campaignId: string, @Body() dto: any) {
     if (!dto?.influencerProfileId || typeof dto.influencerProfileId !== 'string') {
       throw new BadRequestException('influencerProfileId is required');

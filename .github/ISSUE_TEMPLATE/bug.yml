@@ -1,0 +1,23 @@
+name: Bug report
+description: Something does not work as expected
+title: 'fix: '
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Area
+      options: [Backend, Frontend, Landing page, Payments, Social integrations, Other]
+  - type: textarea
+    attributes:
+      label: Logs or screenshots
+      description: Remove tokens and personal data first.

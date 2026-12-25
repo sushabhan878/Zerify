@@ -106,13 +106,11 @@ export default function SavedCreatorsSection() {
   const fetchSavedCreators = useCallback(async () => {
     setIsLoading(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('zerify_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/saved-creators/detailed`, {
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
 

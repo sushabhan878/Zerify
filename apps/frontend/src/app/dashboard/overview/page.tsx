@@ -4,6 +4,7 @@ import React from 'react';
 import BrandOverviewSection from '@/components/dashboard/brand-views/BrandOverviewSection';
 import StatisticView from '@/components/dashboard/sub-views/StatisticView';
 import ProfileCompletionBanner from '@/components/dashboard/subcomponents/ProfileCompletionBanner';
+import OnboardingChecklist from '@/components/onboarding/OnboardingChecklist';
 import { useDashboard } from '@/context/DashboardContext';
 import { useRouter } from 'next/navigation';
 import { getRoutePath } from '@/utils/dashboardRoutes';
@@ -15,6 +16,7 @@ export default function OverviewPage() {
   if (userRole === 'INFLUENCER') {
     return (
       <div className="space-y-4">
+        <OnboardingChecklist compact />
         <ProfileCompletionBanner
           completionPercentage={completionPercentage}
           onCompleteProfile={() => router.push('/dashboard/settings')}
@@ -26,6 +28,7 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4">
+      <OnboardingChecklist compact />
       <ProfileCompletionBanner
         completionPercentage={completionPercentage}
         onCompleteProfile={() => router.push('/dashboard/settings')}

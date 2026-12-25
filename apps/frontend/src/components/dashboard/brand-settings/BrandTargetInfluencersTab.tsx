@@ -94,14 +94,12 @@ export default function BrandTargetInfluencersTab({ initialData, onSaveSuccess }
     setSaving(true);
 
     try {
-      const token = localStorage.getItem('zerify_token');
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
       const res = await fetch(`${apiUrl}/brand/target-influencers`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({
           creatorTiers: selectedTiers,

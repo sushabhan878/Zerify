@@ -186,7 +186,11 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
         service.refund({ paymentId: 'pay-1', amount: 0 }),
       ).rejects.toThrow(BadRequestException);
 
-      ledger.getBalance.mockResolvedValueOnce(20000n);
+      repository.runInTransaction.mockImplementation((fn) => fn({
+        zerifyRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 10000n } }) },
+      }));
+      repository.findCampaignFinance.mockResolvedValue({ committedAmountMinor: 45000n });
+      ledger.getBalance.mockResolvedValueOnce(100000n);
       await expect(
         service.refund({ paymentId: 'pay-1', amount: 500 }),
       ).rejects.toThrow(ConflictException);
@@ -591,7 +595,8 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
           payload: JSON.parse(rawBody),
           attempts: 0,
         }),
-        updateWebhookEvent: jest.fn().mockResolvedValue(undefined),
+        claimWebhookEvent: jest.fn().mockResolvedValue(true),
+        finishWebhookAttempt: jest.fn().mockResolvedValue({ count: 1 }),
         markWebhookProcessed: jest.fn().mockResolvedValue(undefined),
         markWebhookFailed: jest.fn().mockResolvedValue(undefined),
         findPaymentByProviderOrderId: jest.fn().mockResolvedValue(null),

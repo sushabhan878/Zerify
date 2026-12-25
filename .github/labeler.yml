@@ -1,0 +1,18 @@
+backend:
+  - changed-files:
+      - any-glob-to-any-file: apps/backend/**
+frontend:
+  - changed-files:
+      - any-glob-to-any-file: ['apps/frontend/**', 'apps/landing-page/**', 'apps/admin/**', 'packages/ui/**']
+database:
+  - changed-files:
+      - any-glob-to-any-file: apps/backend/prisma/**
+payments:
+  - changed-files:
+      - any-glob-to-any-file: ['apps/backend/src/modules/payment/**', 'apps/backend/src/modules/billing/**']
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**', 'render.yaml']
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['docs/**', '**/*.md']
