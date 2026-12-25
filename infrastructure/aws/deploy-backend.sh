@@ -18,8 +18,7 @@ mapfile -t manifests < <(git ls-files 'package.json' '*/package.json')
 git -c core.autocrlf=false archive --format=tar.gz HEAD \
   package-lock.json tsconfig.json apps/backend packages "${manifests[@]}" |
   aws s3 cp - "s3://$bucket/$key" --only-show-errors
-# The installer is uploaded from disk, not from the release archive.
-tr -d '\r' < infrastructure/aws/install-release.sh | aws s3 cp - "s3://$bucket/$key.sh" --only-show-errors
+git show HEAD:infrastructure/aws/install-release.sh | aws s3 cp - "s3://$bucket/$key.sh" --only-show-errors
 
 command=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
   --comment "Deploy $release" --timeout-seconds 600 --query Command.CommandId --output text \
