@@ -40,10 +40,23 @@ coverage/
 .nyc_output/
 
 #aws Infrastructure
-Infrastructure/
+infrastructure/*
+!infrastructure/aws/
+# Only these reviewed files are public; reports and one-off scripts stay local.
+infrastructure/aws/*
+!infrastructure/aws/add-key.ps1
+!infrastructure/aws/backend.yaml
+!infrastructure/aws/check-database.mjs
+!infrastructure/aws/deploy-backend.sh
+!infrastructure/aws/deploy-web.sh
+!infrastructure/aws/install-release.sh
+!infrastructure/aws/set-database.ps1
 ecosystem.config.js
 
 # Local agent state and private audit notes
 .claude/settings.local.json
 CLAUDE.local.md
 AUDIT.local.md
+
+# AWS Amplify build output
+.amplify/
