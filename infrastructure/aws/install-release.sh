@@ -7,6 +7,10 @@ node_version=v24.15.0
 root=/opt/zerify
 target=$root/releases/$release
 
+mkdir -p "$root/releases"
+exec 9>"$root/install.lock"
+flock -n 9 || { echo "Another release is being installed; try again when it finishes." >&2; exit 1; }
+
 if ! swapon --show | grep -q /swapfile; then
   dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
   chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
@@ -23,7 +27,6 @@ fi
 export PATH=/usr/local/bin:$PATH
 id zerify >/dev/null 2>&1 || useradd --system --create-home --shell /sbin/nologin zerify
 
-mkdir -p "$root/releases"
 rm -rf "$target"
 cp -a "$source_dir" "$target"
 chown -R zerify:zerify "$target"
@@ -69,18 +72,23 @@ healthy() {
   done
   return 1
 }
-previous=$(readlink "$root/current" || true)
-ln -sfn "$target" "$root/current"
-systemctl restart zerify-api
-if ! healthy; then
-  journalctl -u zerify-api -n 40 --no-pager
-  if [ -n "$previous" ] && [ -d "$previous" ]; then
-    ln -sfn "$previous" "$root/current"
-    systemctl restart zerify-api
-    echo "Release $release failed its health check; went back to $previous" >&2
+activate() {
+  ln -sfn "$1" "$root/current" && systemctl restart zerify-api && healthy
+}
+# "verified" is the last release that passed its health check; "current" may be one that was interrupted.
+previous=$(readlink "$root/verified" || readlink "$root/current" || true)
+if ! activate "$target"; then
+  journalctl -u zerify-api -n 40 --no-pager || true
+  if [ -z "$previous" ] || [ ! -d "$previous" ]; then
+    echo "Release $release failed and there is no earlier release to go back to. The API is down." >&2
+  elif activate "$previous"; then
+    echo "Release $release failed; went back to $previous, which is healthy" >&2
+  else
+    echo "Release $release failed and $previous did not recover. The API is down." >&2
   fi
   exit 1
 fi
+ln -sfn "$target" "$root/verified"
 echo "Release $release is live"
 # Keep the three newest releases.
 ls -1dt "$root"/releases/* | tail -n +4 | xargs -r rm -rf

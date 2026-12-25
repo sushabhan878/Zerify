@@ -75,12 +75,16 @@ async function forwardedClient(env, headers) {
   for (const name of names) delete process.env[name];
   Object.assign(process.env, { BROWSER_PROXY_RATE_LIMIT_SECRET: 'test-secret' }, env);
   let proof;
+  let calls = 0;
   global.fetch = async (_target, init) => {
+    calls += 1;
     proof = init.headers.get('x-zerify-proxy-client');
     return Response.json({ message: 'no' }, { status: 401 });
   };
   try {
-    await proxy.POST(...request('auth/login', { headers }));
+    const response = await proxy.POST(...request('auth/login', { headers }));
+    assert.equal(response.status, 401);
+    assert.equal(calls, 1);
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
