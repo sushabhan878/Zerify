@@ -1977,6 +1977,7 @@ export class SocialService {
   }
 
   async syncAccountDetails(socialAccountId: string): Promise<void> {
+    if (process.env.SOCIAL_SYNC_ENABLED === 'false') return;
     const account = await this.socialRepository.findById(socialAccountId);
     if (!account || !account.accessToken) return;
 
