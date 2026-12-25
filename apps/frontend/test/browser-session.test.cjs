@@ -68,3 +68,43 @@ test('forwards the session server-side and clears cookies once logout is accepte
   assert.equal(response.status, 200);
   assert.match(response.headers.get('set-cookie'), /zerify_browser_session=.*Max-Age=0/i);
 });
+
+async function forwardedClient(env, headers) {
+  const names = ['VERCEL', 'AMPLIFY_DEPLOYMENT_ID', 'BROWSER_PROXY_RATE_LIMIT_SECRET'];
+  const saved = names.map((name) => [name, process.env[name]]);
+  for (const name of names) delete process.env[name];
+  Object.assign(process.env, { BROWSER_PROXY_RATE_LIMIT_SECRET: 'test-secret' }, env);
+  let proof;
+  global.fetch = async (_target, init) => {
+    proof = init.headers.get('x-zerify-proxy-client');
+    return Response.json({ message: 'no' }, { status: 401 });
+  };
+  try {
+    await proxy.POST(...request('auth/login', { headers }));
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  return proof ? proof.split('|')[1] : null;
+}
+
+test('signs the client address that Amplify sets at ingress', async () => {
+  const amplify = { AMPLIFY_DEPLOYMENT_ID: 'deployment' };
+  assert.equal(await forwardedClient(amplify, {
+    'cloudfront-viewer-address': '203.0.113.7:62008',
+    'x-forwarded-for': '6.6.6.6',
+    'x-vercel-forwarded-for': '6.6.6.6',
+  }), '203.0.113.7');
+  assert.equal(await forwardedClient(amplify, {
+    'cloudfront-viewer-address': '2001:db8::7:62008',
+  }), '2001:db8::7');
+  assert.equal(await forwardedClient(amplify, { 'x-forwarded-for': '6.6.6.6' }), null);
+});
+
+test('ignores client address headers that the current host does not control', async () => {
+  const headers = { 'cloudfront-viewer-address': '6.6.6.6:1', 'x-vercel-forwarded-for': '203.0.113.9' };
+  assert.equal(await forwardedClient({}, headers), null);
+  assert.equal(await forwardedClient({ VERCEL: '1' }, headers), '203.0.113.9');
+});
