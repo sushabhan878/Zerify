@@ -109,6 +109,16 @@ test('social/callback page uses window.location.origin instead of wildcard * pos
   assert.equal(content.includes('window.location.origin'), true);
 });
 
+test('card details are entered in the Cashfree window, never in a Zerify form', () => {
+  const checkout = path.join(frontendSrc, 'components/dashboard/payment-views/checkout');
+  const source = fs
+    .readdirSync(checkout)
+    .map((file) => fs.readFileSync(path.join(checkout, file), 'utf8'))
+    .join('\n');
+  assert.equal(/cardCvv|cardExpiry|setCardNumber/.test(source), false);
+  assert.equal(source.includes("redirectTarget: '_modal'"), true);
+});
+
 test('LinkPayoutCredentialsModal does not send hardcoded VERIFIED KYC status (Bug 049/061)', () => {
   const content = fs.readFileSync(
     path.join(frontendSrc, 'components/dashboard/payment-views/LinkPayoutCredentialsModal.tsx'),

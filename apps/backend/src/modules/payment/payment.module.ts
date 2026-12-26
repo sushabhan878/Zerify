@@ -9,6 +9,7 @@ import { FeeEngine } from './fee-engine.service';
 import { AuditService } from './audit.service';
 import { PaymentService } from './payment.service';
 import { PayoutService } from './payout.service';
+import { PayoutReconciliationService } from './payout-reconciliation.service';
 import { CampaignSettlementService } from './campaign-settlement.service';
 import { CampaignFundingService } from './campaign-funding.service';
 import { CampaignFinanceService } from './campaign-finance.service';
@@ -60,6 +61,7 @@ import { WalletService } from './wallet.service';
     AuditService,
     PaymentService,
     PayoutService,
+    PayoutReconciliationService,
     CampaignFinanceService,
     CampaignFundingService,
     CampaignSettlementService,

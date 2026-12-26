@@ -22,7 +22,11 @@ const PAYMENT_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
     PaymentStatus.REFUNDED,
   ],
   [PaymentStatus.REFUNDED]: [],
-  [PaymentStatus.FAILED]: [PaymentStatus.PENDING, PaymentStatus.CANCELLED],
+  [PaymentStatus.FAILED]: [
+    PaymentStatus.PENDING,
+    PaymentStatus.CANCELLED,
+    PaymentStatus.SUCCESSFUL,
+  ],
   [PaymentStatus.CANCELLED]: [PaymentStatus.PENDING],
 };
 
@@ -42,7 +46,8 @@ describe('Payment state machine (TRD §31)', () => {
       PAYMENT_TRANSITIONS[from]?.includes(PaymentStatus.SUCCESSFUL) ?? false;
     expect(canSucceed(PaymentStatus.PENDING)).toBe(true);
     expect(canSucceed(PaymentStatus.PROCESSING)).toBe(true);
-    expect(canSucceed(PaymentStatus.FAILED)).toBe(false);
+    // A payer can retry a declined order at the provider.
+    expect(canSucceed(PaymentStatus.FAILED)).toBe(true);
     expect(canSucceed(PaymentStatus.CANCELLED)).toBe(false);
     expect(canSucceed(PaymentStatus.REFUNDED)).toBe(false);
   });
@@ -61,6 +66,7 @@ describe('Payout state machine (TRD §31)', () => {
   const PAYOUT_TRANSITIONS: Record<PayoutStatus, PayoutStatus[]> = {
     [PayoutStatus.PENDING]: [
       PayoutStatus.PROCESSING,
+      PayoutStatus.COMPLETED,
       PayoutStatus.CANCELLED,
       PayoutStatus.FAILED,
     ],

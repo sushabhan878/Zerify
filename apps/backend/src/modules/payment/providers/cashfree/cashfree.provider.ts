@@ -10,6 +10,7 @@ import {
   CreateRefundResult,
   OrderStatusResult,
   PaymentProvider,
+  PayoutRejectedError,
   PayoutStatusResult,
   VerifyWebhookInput,
   VerifyWebhookResult,
@@ -28,6 +29,46 @@ const PAYMENT_STATUS_NOT_ATTEMPTED = 'NOT_ATTEMPTED';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/** Payouts "Transfers V2" API version. */
+const PAYOUT_API_VERSION = '2024-01-01';
+
+/** Statuses with which Cashfree refuses a request outright. 409, 429 and 5xx prove nothing. */
+const REFUSED_HTTP_STATUSES = new Set([400, 401, 403, 404, 422]);
+
+/** An HTTP error answer from Cashfree, as opposed to a timeout or a dropped connection. */
+export class CashfreeRequestError extends InternalServerErrorException {
+  constructor(
+    message: string,
+    readonly providerStatus: number,
+    readonly providerCode?: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Maps a Transfers V2 status. Only SUCCESS with code COMPLETED means the money
+ * reached the beneficiary; anything unrecognised is still in progress.
+ */
+export function normalizeTransferStatus(
+  status?: string,
+  statusCode?: string,
+): 'PROCESSING' | 'COMPLETED' | 'FAILED' {
+  const code = (statusCode ?? '').toUpperCase();
+  switch ((status ?? '').toUpperCase()) {
+    case 'SUCCESS':
+      return code === 'COMPLETED' ? 'COMPLETED' : 'PROCESSING';
+    case 'FAILED':
+    case 'REJECTED':
+    case 'MANUALLY_REJECTED':
+    case 'REVERSED':
+      // A duplicate means the first request with this id may have gone through.
+      return code.includes('DUPLICATE') ? 'PROCESSING' : 'FAILED';
+    default:
+      return 'PROCESSING';
+  }
+}
+
 /**
  * Cashfree provider adapter.
  *
@@ -38,17 +79,11 @@ const REQUEST_TIMEOUT_MS = 15_000;
  *
  * Configuration (see .env.example):
  *   CASHFREE_CLIENT_ID, CASHFREE_CLIENT_SECRET, CASHFREE_ENVIRONMENT,
- *   CASHFREE_API_VERSION, CASHFREE_WEBHOOK_SECRET, CASHFREE_RETURN_URL
+ *   CASHFREE_API_VERSION, CASHFREE_WEBHOOK_SECRET, CASHFREE_RETURN_URL,
+ *   CASHFREE_PAYOUT_CLIENT_ID, CASHFREE_PAYOUT_CLIENT_SECRET
  *
- * ASSUMPTIONS TO VERIFY before production (TRD §42):
- *   - Payment Gateway endpoints do not require a separate token exchange;
- *     they authenticate per-request via x-client-id / x-client-secret.
- *   - The Payouts product uses a bearer token from /payout/v1/authorize.
- *   - Webhook signature is base64(HMAC-SHA256(timestamp + rawBody, secret))
- *     delivered in the `x-webhook-signature` header alongside
- *     `x-webhook-timestamp`.
- * Each of these must be confirmed against current Cashfree documentation and
- * exercised in sandbox with real credentials before go-live.
+ * Payouts use their own keys and the Transfers V2 API. Live payouts and refunds
+ * are accepted only from server addresses whitelisted in Cashfree's dashboard.
  */
 @Injectable()
 export class CashfreePaymentProvider implements PaymentProvider {
@@ -57,12 +92,6 @@ export class CashfreePaymentProvider implements PaymentProvider {
   private readonly baseUrl: string;
   private readonly payoutBaseUrl: string;
   private readonly apiVersion: string;
-
-  /** Cached payout bearer token. */
-  private payoutTokenCache: { token: string; expiresAt: number } | null = null;
-
-  /** Single-flight guard so concurrent callers don't stampede the auth endpoint. */
-  private payoutTokenInFlight: Promise<string> | null = null;
 
   constructor(private readonly configService: ConfigService) {
     const environment = this.configService.get<string>('CASHFREE_ENVIRONMENT', 'sandbox');
@@ -86,8 +115,24 @@ export class CashfreePaymentProvider implements PaymentProvider {
     return this.configService.get<string>('CASHFREE_CLIENT_SECRET', '');
   }
 
-  private get webhookSecret(): string {
-    return this.configService.get<string>('CASHFREE_WEBHOOK_SECRET', '');
+  private get payoutClientId(): string {
+    return this.configService.get<string>('CASHFREE_PAYOUT_CLIENT_ID', '');
+  }
+
+  private get payoutClientSecret(): string {
+    return this.configService.get<string>('CASHFREE_PAYOUT_CLIENT_SECRET', '');
+  }
+
+  /**
+   * Cashfree signs payment webhooks with the payment client secret and payout
+   * webhooks with the payout client secret.
+   */
+  private get webhookSecrets(): string[] {
+    return [
+      this.configService.get<string>('CASHFREE_WEBHOOK_SECRET', ''),
+      this.clientSecret,
+      this.payoutClientSecret,
+    ].filter(Boolean);
   }
 
   private get returnUrl(): string {
@@ -134,8 +179,10 @@ export class CashfreePaymentProvider implements PaymentProvider {
         this.logger.error(
           `Cashfree ${init.method ?? 'GET'} ${url} failed [${response.status}]: ${message}`,
         );
-        throw new InternalServerErrorException(
+        throw new CashfreeRequestError(
           `Cashfree request failed (${response.status}): ${message}`,
+          response.status,
+          body && typeof body === 'object' && typeof body.code === 'string' ? body.code : undefined,
         );
       }
 
@@ -191,6 +238,7 @@ export class CashfreePaymentProvider implements PaymentProvider {
       },
       order_meta: {
         return_url: input.returnUrl || this.returnUrl,
+        ...(input.paymentMethods ? { payment_methods: input.paymentMethods } : {}),
       },
     };
 
@@ -311,7 +359,10 @@ export class CashfreePaymentProvider implements PaymentProvider {
         headers: this.pgHeaders(),
       });
     } catch (err: any) {
-      if (environment === 'sandbox') {
+      if (
+        environment === 'sandbox' &&
+        this.configService.get<string>('ALLOW_PAYMENT_SIMULATION') === 'true'
+      ) {
         this.logger.warn(
           `Cashfree getOrder sandbox fallback for ${providerOrderId}: ${err.message}`,
         );
@@ -437,190 +488,153 @@ export class CashfreePaymentProvider implements PaymentProvider {
 
   // ------------------------------------------------------------------ payouts
 
-  /** Fetches (and caches) a payouts bearer token, coalescing concurrent callers. */
-  private async getPayoutAccessToken(): Promise<string> {
-    const now = Date.now();
-    if (this.payoutTokenCache && this.payoutTokenCache.expiresAt > now + 30_000) {
-      return this.payoutTokenCache.token;
-    }
-    if (this.payoutTokenInFlight) {
-      return this.payoutTokenInFlight;
-    }
-
-    this.payoutTokenInFlight = this.fetchPayoutAccessToken().finally(() => {
-      this.payoutTokenInFlight = null;
-    });
-    return this.payoutTokenInFlight;
-  }
-
-  private async fetchPayoutAccessToken(): Promise<string> {
-    const response = await this.request<any>(`${this.payoutBaseUrl}/v1/authorize`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-version': this.apiVersion },
-      body: JSON.stringify({ clientId: this.clientId, clientSecret: this.clientSecret }),
-    });
-
-    const token: string = response?.data?.token ?? response?.token;
-    if (!token) {
-      throw new InternalServerErrorException('Cashfree payout authorization returned no token');
+  /**
+   * Sends one transfer through Transfers V2.
+   *
+   * Throws {@link PayoutRejectedError} only when Cashfree definitely refused it.
+   * Every other error leaves the outcome unknown, and `transferId` must then be
+   * looked up with {@link getPayout} before the money is touched again.
+   */
+  private async sendTransfer(input: {
+    transferId: string;
+    amount: number;
+    currency: string;
+    mode?: 'banktransfer' | 'upi';
+    beneficiary: Record<string, unknown>;
+  }): Promise<{ status: 'PROCESSING' | 'COMPLETED' | 'FAILED'; referenceId: string; reason?: string }> {
+    if (!this.payoutClientId || !this.payoutClientSecret) {
+      if (this.configService.get<string>('CASHFREE_ENVIRONMENT', 'sandbox') !== 'sandbox') {
+        throw new PayoutRejectedError('Withdrawals are not available yet. Please try again later.');
+      }
+      this.logger.warn(`No sandbox payout keys: simulating a successful transfer ${input.transferId}`);
+      return { status: 'COMPLETED', referenceId: `cf_sim_payout_${input.transferId}` };
     }
 
-    this.payoutTokenCache = { token, expiresAt: Date.now() + 25 * 60 * 1000 };
-    return token;
-  }
+    let response: any;
+    try {
+      response = await this.request<any>(`${this.payoutBaseUrl}/transfers`, {
+        method: 'POST',
+        headers: this.payoutHeaders(),
+        body: JSON.stringify({
+          transfer_id: input.transferId,
+          transfer_amount: input.amount,
+          transfer_currency: input.currency,
+          ...(input.mode ? { transfer_mode: input.mode } : {}),
+          transfer_remarks: 'Zerify withdrawal',
+          beneficiary_details: input.beneficiary,
+        }),
+      });
+    } catch (err) {
+      if (
+        err instanceof CashfreeRequestError &&
+        REFUSED_HTTP_STATUSES.has(err.providerStatus) &&
+        err.providerCode &&
+        !/duplicate|already/i.test(`${err.providerCode} ${err.message}`)
+      ) {
+        throw new PayoutRejectedError(err.message);
+      }
+      throw err;
+    }
 
-  private async payoutHeaders(): Promise<Record<string, string>> {
+    // Cashfree answers 200 for failed and rejected transfers too.
     return {
-      Authorization: `Bearer ${await this.getPayoutAccessToken()}`,
-      'Content-Type': 'application/json',
-      'x-api-version': this.apiVersion,
+      status: normalizeTransferStatus(response?.status, response?.status_code),
+      referenceId: String(response?.cf_transfer_id ?? input.transferId),
+      reason: response?.status_description ?? undefined,
     };
   }
 
+  private payoutHeaders(): Record<string, string> {
+    return {
+      'x-client-id': this.payoutClientId,
+      'x-client-secret': this.payoutClientSecret,
+      'x-api-version': PAYOUT_API_VERSION,
+      'Content-Type': 'application/json',
+    };
+  }
+
+  /** `payoutId` is sent as the transfer id: letters, digits and underscores, at most 40. */
   async createPayout(input: CreatePayoutInput): Promise<CreatePayoutResult> {
-    const body = {
+    const result = await this.sendTransfer({
       transferId: input.payoutId,
       amount: Number((input.amountMinor / 100).toFixed(2)),
       currency: input.currency,
       // Provider-side beneficiary reference; never a raw bank credential.
-      beneficiaryId: input.beneficiaryReference,
-    };
-
-    const response = await this.request<any>(`${this.payoutBaseUrl}/v1/transfers`, {
-      method: 'POST',
-      headers: await this.payoutHeaders(),
-      body: JSON.stringify(body),
+      beneficiary: { beneficiary_id: input.beneficiaryReference },
     });
-
-    const status: string = response?.data?.status ?? response?.status ?? 'PENDING';
-
     return {
-      providerPayoutId: String(
-        response?.data?.referenceId ?? response?.referenceId ?? input.payoutId,
-      ),
-      status: this.normalizePayoutStatus(status),
+      providerPayoutId: input.payoutId,
+      status: result.status,
+      failureReason: result.reason,
     };
   }
 
-  async getPayout(providerPayoutId: string): Promise<PayoutStatusResult> {
-    const response = await this.request<any>(
-      `${this.payoutBaseUrl}/v1/transfers/${providerPayoutId}`,
-      { method: 'GET', headers: await this.payoutHeaders() },
-    );
-
-    const data = response?.data ?? response;
-    const status: string = data?.status ?? '';
+  /** Looks a transfer up by the id Zerify gave it. */
+  async getPayout(transferId: string): Promise<PayoutStatusResult> {
+    let response: any;
+    try {
+      response = await this.request<any>(
+        `${this.payoutBaseUrl}/transfers?transfer_id=${encodeURIComponent(transferId)}`,
+        { method: 'GET', headers: this.payoutHeaders() },
+      );
+    } catch (err) {
+      // The code matters: a plain 404 could be a wrong address, not a missing transfer.
+      if (
+        err instanceof CashfreeRequestError &&
+        err.providerStatus === 404 &&
+        err.providerCode === 'transfer_id_not_found'
+      ) {
+        return { providerPayoutId: transferId, status: 'NOT_FOUND' };
+      }
+      throw err;
+    }
 
     return {
-      providerPayoutId,
-      status: this.normalizePayoutStatus(status),
-      failureCode: data?.statusCode ?? undefined,
-      failureReason: data?.statusDescription ?? undefined,
+      providerPayoutId: transferId,
+      status: normalizeTransferStatus(response?.status, response?.status_code),
+      failureCode: response?.status_code ?? undefined,
+      failureReason: response?.status_description ?? undefined,
     };
   }
 
-  /**
-   * Executes a direct payout/withdrawal transfer to a bank account or UPI VPA.
-   * Connects to Cashfree Payouts API with sandbox simulation support.
-   */
+  /** Transfers a withdrawal to a bank account or UPI ID. Error rules: see {@link sendTransfer}. */
   async directPayoutTransfer(input: {
     transferId: string;
     amount: number;
-    transferMode: 'banktransfer' | 'upi' | 'card';
+    transferMode: 'banktransfer' | 'upi';
     beneficiaryName: string;
     beneficiaryPhone?: string;
     beneficiaryEmail?: string;
     accountNumber?: string;
     ifsc?: string;
     vpa?: string;
-    cardNumber?: string;
-  }): Promise<{ status: 'SUCCESS' | 'PENDING' | 'FAILED'; referenceId: string; raw?: any }> {
-    const isSandbox = this.configService.get<string>('CASHFREE_ENVIRONMENT', 'sandbox') === 'sandbox';
+  }): Promise<{ status: 'PROCESSING' | 'COMPLETED' | 'FAILED'; referenceId: string; reason?: string }> {
+    // Cashfree accepts only letters and spaces here.
+    const name = input.beneficiaryName
+      .normalize('NFKD')
+      .replace(/[^A-Za-z]+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    const phone = input.beneficiaryPhone?.replace(/\D/g, '').slice(-10);
+    const contact = {
+      ...(input.beneficiaryEmail ? { beneficiary_email: input.beneficiaryEmail } : {}),
+      ...(phone?.length === 10 ? { beneficiary_phone: phone } : {}),
+    };
 
-    const payload: Record<string, any> = {
+    return this.sendTransfer({
       transferId: input.transferId,
       amount: input.amount,
       currency: 'INR',
-      transferMode: input.transferMode === 'upi' ? 'upi' : input.transferMode === 'card' ? 'card' : 'banktransfer',
-    };
-
-    if (input.transferMode === 'upi') {
-      payload.beneDetails = {
-        name: input.beneficiaryName,
-        email: input.beneficiaryEmail || 'billing@zerify.in',
-        phone: input.beneficiaryPhone || '9999999999',
-        vpa: input.vpa,
-      };
-    } else if (input.transferMode === 'card') {
-      payload.beneDetails = {
-        name: input.beneficiaryName,
-        email: input.beneficiaryEmail || 'billing@zerify.in',
-        phone: input.beneficiaryPhone || '9999999999',
-        cardNo: input.cardNumber,
-      };
-    } else {
-      payload.beneDetails = {
-        name: input.beneficiaryName,
-        email: input.beneficiaryEmail || 'billing@zerify.in',
-        phone: input.beneficiaryPhone || '9999999999',
-        bankAccount: input.accountNumber,
-        ifsc: input.ifsc,
-      };
-    }
-
-    try {
-      const headers = await this.payoutHeaders();
-      const response = await this.request<any>(`${this.payoutBaseUrl}/v1.2/directTransfer`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-
-      const data = response?.data ?? response;
-      // Only an explicit SUCCESS counts as paid. Anything unrecognised stays PENDING,
-      // so it is neither marked complete nor refunded.
-      const status = String(data?.status ?? response?.status ?? '').toUpperCase();
-      const refId = String(data?.referenceId || data?.transferId || input.transferId);
-
-      return {
-        status: status === 'SUCCESS' ? 'SUCCESS' : status === 'FAILED' ? 'FAILED' : 'PENDING',
-        referenceId: refId,
-        raw: data,
-      };
-    } catch (err: any) {
-      if (isSandbox) {
-        this.logger.warn(
-          `Cashfree Payout API sandbox fallback triggered (${err.message}). Simulating successful payout ${input.transferId}`,
-        );
-        return {
-          status: 'SUCCESS',
-          referenceId: `cf_sim_payout_${Date.now()}`,
-          raw: { simulated: true },
-        };
-      }
-      throw err;
-    }
-  }
-
-  private normalizePayoutStatus(
-    status: string,
-  ): 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN' {
-    switch ((status || '').toUpperCase()) {
-      case 'SUCCESS':
-      case 'COMPLETED':
-        return 'COMPLETED';
-      case 'PENDING':
-        return 'PENDING';
-      case 'PROCESSING':
-      case 'IN_PROGRESS':
-        return 'PROCESSING';
-      case 'FAILED':
-      case 'REVERSED':
-      case 'REJECTED':
-        return 'FAILED';
-      default:
-        return 'UNKNOWN';
-    }
+      mode: input.transferMode,
+      beneficiary: {
+        beneficiary_name: name || 'Zerify User',
+        beneficiary_instrument_details:
+          input.transferMode === 'upi'
+            ? { vpa: input.vpa }
+            : { bank_account_number: input.accountNumber, bank_ifsc: input.ifsc },
+        ...(Object.keys(contact).length ? { beneficiary_contact_details: contact } : {}),
+      },
+    });
   }
 
   // ------------------------------------------------------------------ webhooks
@@ -639,8 +653,9 @@ export class CashfreePaymentProvider implements PaymentProvider {
   verifyWebhook(input: VerifyWebhookInput): VerifyWebhookResult {
     const { rawBody, signature, timestamp } = input;
 
-    if (!this.webhookSecret) {
-      this.logger.error('CASHFREE_WEBHOOK_SECRET is not configured; rejecting webhook');
+    const secrets = this.webhookSecrets;
+    if (!secrets.length) {
+      this.logger.error('No Cashfree webhook secret is configured; rejecting webhook');
       return { valid: false };
     }
     if (!signature || !timestamp) {
@@ -648,20 +663,16 @@ export class CashfreePaymentProvider implements PaymentProvider {
       return { valid: false };
     }
 
-    const expected = crypto
-      .createHmac('sha256', this.webhookSecret)
-      .update(timestamp + rawBody)
-      .digest('base64');
-
-    const expectedBuffer = Buffer.from(expected, 'utf8');
-    const receivedBuffer = Buffer.from(signature, 'utf8');
-
-    // Length check first: timingSafeEqual throws on mismatched lengths.
-    if (expectedBuffer.length !== receivedBuffer.length) {
-      this.logger.warn('Webhook signature length mismatch; rejecting');
-      return { valid: false };
-    }
-    if (!crypto.timingSafeEqual(expectedBuffer, receivedBuffer)) {
+    const received = Buffer.from(signature, 'utf8');
+    const matches = secrets.some((secret) => {
+      const expected = Buffer.from(
+        crypto.createHmac('sha256', secret).update(timestamp + rawBody).digest('base64'),
+        'utf8',
+      );
+      // Length check first: timingSafeEqual throws on mismatched lengths.
+      return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+    });
+    if (!matches) {
       this.logger.warn('Webhook signature mismatch; rejecting');
       return { valid: false };
     }
@@ -681,6 +692,7 @@ export class CashfreePaymentProvider implements PaymentProvider {
       parsed?.data?.order?.order_id ??
         parsed?.data?.refund?.refund_id ??
         parsed?.data?.transfer?.referenceId ??
+        parsed?.data?.transfer_id ??
         parsed?.id ??
         `${parsed?.type ?? 'event'}_${JSON.stringify(parsed?.data ?? {}).length}`,
     );

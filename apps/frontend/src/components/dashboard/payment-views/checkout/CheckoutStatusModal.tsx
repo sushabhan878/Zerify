@@ -135,15 +135,15 @@ export default function CheckoutStatusModal({
           </div>
           <div>
             <h3 className="text-lg font-black text-slate-900">
-              {mode === 'WITHDRAW' ? 'Withdrawal Completed!' : 'Payment Verified!'}
+              {mode === 'WITHDRAW' ? 'Withdrawal Requested' : 'Payment Verified!'}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              {format(amount, { showDecimals: true })} has been successfully{' '}
+              {format(amount, { showDecimals: true })}{' '}
               {mode === 'WITHDRAW'
-                ? 'withdrawn from your Zerify Wallet.'
+                ? 'is on its way. If the transfer fails, it goes back to your balance.'
                 : isWalletTopup
-                ? 'added to your Zerify Wallet.'
-                : 'deposited into Campaign Escrow.'}
+                ? 'has been added to your Zerify Wallet.'
+                : 'has been deposited into Campaign Escrow.'}
             </p>
           </div>
 
@@ -174,9 +174,9 @@ export default function CheckoutStatusModal({
             <AlertTriangle className="w-8 h-8" />
           </div>
           <div>
-            <h3 className="text-base font-extrabold text-slate-900">Payment Unsuccessful</h3>
+            <h3 className="text-base font-extrabold text-slate-900">{mode === 'WITHDRAW' ? 'Withdrawal Unsuccessful' : 'Payment Unsuccessful'}</h3>
             <p className="text-xs text-rose-600 mt-1 font-medium">
-              {errorMessage || 'The payment could not be completed. Your funds were not debited.'}
+              {errorMessage || 'The payment could not be completed.'}
             </p>
           </div>
 

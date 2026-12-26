@@ -15,6 +15,7 @@ import {
   RefundStatus,
 } from '@prisma/client';
 import { PaymentService } from '../src/modules/payment/payment.service';
+import { PayoutRejectedError } from '../src/modules/payment/payment-provider.interface';
 import { PayoutService } from '../src/modules/payment/payout.service';
 import { WalletService } from '../src/modules/payment/wallet.service';
 import { WebhookService } from '../src/modules/payment/webhook.service';
@@ -266,7 +267,7 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
                 callOrder.push('tx_create_payout');
                 return { id: 'po-1', ...data };
               }),
-              update: jest.fn(async ({ where, data }) => ({ id: where.id, ...data })),
+              updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             },
             walletTransaction: { create: jest.fn() },
             payoutBeneficiary: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
@@ -359,6 +360,7 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
       repository = {
         runInTransaction: jest.fn((fn) => fn({})),
         lockInfluencerRow: jest.fn().mockResolvedValue(undefined),
+        lockPayoutRow: jest.fn().mockResolvedValue(undefined),
         upsertBeneficiary: jest.fn(async (_id, data) => ({
           id: 'ben-1',
           ...data,
@@ -446,7 +448,7 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
     });
 
     it('debits full gross (net + tds) from INFLUENCER_PAYABLE and reverses on dispatch failure', async () => {
-      provider.createPayout.mockRejectedValueOnce(new Error('Cashfree down'));
+      provider.createPayout.mockRejectedValueOnce(new PayoutRejectedError('Invalid beneficiary'));
 
       await expect(
         service.createPayout({
@@ -454,7 +456,7 @@ describe('Payment, Wallet, Payout, Dispute & Webhook Security Audit (Bugs 047–
           amount: 500,
           currency: 'INR',
         }),
-      ).rejects.toThrow('Cashfree down');
+      ).rejects.toThrow('Invalid beneficiary');
 
       expect(ledger.recordPayoutInitiated).toHaveBeenCalledTimes(1);
       expect(ledger.recordPayoutFailed).toHaveBeenCalledTimes(1);

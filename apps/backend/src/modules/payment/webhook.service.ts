@@ -5,6 +5,7 @@ import { PaymentRepository } from './payment.repository';
 import { PaymentService } from './payment.service';
 import { PayoutService } from './payout.service';
 import { AuditService } from './audit.service';
+import { normalizeTransferStatus } from './providers/cashfree/cashfree.provider';
 import { PaymentProviderFactory } from './providers/payment-provider.factory';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider.interface';
 
@@ -238,31 +239,27 @@ export class WebhookService {
       case 'PAYOUT_STATUS':
       case 'TRANSFER_SUCCESS':
       case 'TRANSFER_FAILED':
-      case 'TRANSFER_REVERSED': {
+      case 'TRANSFER_REVERSED':
+      case 'TRANSFER_REJECTED':
+      case 'TRANSFER_ACKNOWLEDGED': {
         const transferData = payload?.data?.transfer ?? payload?.data ?? {};
-        const providerPayoutId =
-          transferData.cf_transfer_id ??
-          transferData.transfer_id ??
-          transferData.referenceId ??
-          payload?.data?.transfer_id ??
-          payload?.data?.referenceId;
-        if (!providerPayoutId) return;
-        const payout = await (
-          (this.repository as any).findPayoutByProviderId?.(providerPayoutId) ??
-          this.repository.findPayoutByProviderPayoutId(providerPayoutId)
-        );
-        if (!payout) return;
+        // The id Zerify chose, which is what payouts and withdrawals are stored under.
+        const transferId = transferData.transfer_id;
+        if (!transferId) return;
 
-        const rawStatus =
-          transferData.status ??
-          (type.includes('FAILED') || type.includes('REVERSED')
-            ? 'FAILED'
-            : type.includes('SUCCESS')
-              ? 'SUCCESS'
-              : undefined);
+        const status = normalizeTransferStatus(
+          transferData.status ?? (/FAILED|REVERSED|REJECTED/.test(type) ? 'FAILED' : 'PENDING'),
+          transferData.status_code,
+        );
+        const payout = await this.repository.findPayoutByProviderPayoutId(transferId);
+        if (!payout) {
+          await this.walletService.settleBrandWithdrawal(transferId, status);
+          return;
+        }
+
         await this.payoutService.applyPayoutStatus(
           payout.id,
-          this.mapPayoutStatus(rawStatus),
+          PayoutStatus[status],
           transferData.status_description,
           undefined,
           'webhook',
@@ -308,20 +305,6 @@ export class WebhookService {
         return RefundStatus.FAILED;
       default:
         return RefundStatus.PROCESSING;
-    }
-  }
-
-  private mapPayoutStatus(status?: string): PayoutStatus {
-    switch ((status ?? '').toUpperCase()) {
-      case 'SUCCESS':
-      case 'COMPLETED':
-        return PayoutStatus.COMPLETED;
-      case 'FAILED':
-      case 'REJECTED':
-      case 'REVERSED':
-        return PayoutStatus.FAILED;
-      default:
-        return PayoutStatus.PROCESSING;
     }
   }
 

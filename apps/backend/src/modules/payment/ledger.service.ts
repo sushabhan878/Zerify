@@ -21,6 +21,11 @@ export interface PostTransactionInput {
   legs: LedgerLeg[];
 }
 
+/** One hold and at most one reversal per dispatch attempt. */
+function payoutLedgerKey(payoutId: string, step: 'initiated' | 'reversal', attempt = 1) {
+  return `payout:${payoutId}:${step}${attempt > 1 ? `:${attempt}` : ''}`;
+}
+
 /**
  * Immutable double-entry ledger.
  *
@@ -343,6 +348,8 @@ export class LedgerService {
       netAmountMinor: bigint;
       tdsAmountMinor: bigint;
       currency?: string;
+      /** Which dispatch attempt this hold belongs to, counted from 1. */
+      attempt?: number;
     },
     client?: PrismaLike,
   ) {
@@ -384,7 +391,7 @@ export class LedgerService {
         referenceType: 'PAYOUT',
         referenceId: params.payoutId,
         description: 'Influencer payout initiated (with TDS reserve)',
-        idempotencyKey: `payout:${params.payoutId}:initiated`,
+        idempotencyKey: payoutLedgerKey(params.payoutId, 'initiated', params.attempt),
         currency: params.currency,
         legs,
       },
@@ -392,18 +399,22 @@ export class LedgerService {
     );
   }
 
-  /** Reverses a failed payout hold (net + TDS) back to INFLUENCER_PAYABLE. */
+  /** Reverses a failed payout hold (net + TDS + platform fee) back to INFLUENCER_PAYABLE. */
   async recordPayoutFailed(
     params: {
       payoutId: string;
       influencerProfileId: string;
       netAmountMinor: bigint;
       tdsAmountMinor: bigint;
+      /** Withdrawal fee taken when the payout started, returned with it. */
+      feeAmountMinor?: bigint;
       currency?: string;
+      attempt?: number;
     },
     client?: PrismaLike,
   ) {
-    const grossMinor = params.netAmountMinor + params.tdsAmountMinor;
+    const feeMinor = params.feeAmountMinor ?? 0n;
+    const grossMinor = params.netAmountMinor + params.tdsAmountMinor + feeMinor;
     if (grossMinor <= 0n) return;
 
     const legs: LedgerLeg[] = [
@@ -436,12 +447,22 @@ export class LedgerService {
       });
     }
 
+    if (feeMinor > 0n) {
+      legs.push({
+        ownerType: 'PLATFORM',
+        ownerId: null,
+        accountType: FinancialAccountType.PLATFORM_REVENUE,
+        direction: LedgerDirection.DEBIT,
+        amountMinor: feeMinor,
+      });
+    }
+
     return this.postTransaction(
       {
         referenceType: 'PAYOUT',
         referenceId: params.payoutId,
         description: 'Failed payout reversal',
-        idempotencyKey: `payout:${params.payoutId}:reversal`,
+        idempotencyKey: payoutLedgerKey(params.payoutId, 'reversal', params.attempt),
         currency: params.currency,
         legs,
       },
