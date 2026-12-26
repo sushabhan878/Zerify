@@ -6,6 +6,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { CashfreePaymentProvider } from './providers/cashfree/cashfree.provider';
 import {
@@ -21,6 +22,7 @@ import { AddMoneyDto } from './dto/add-money.dto';
 import { WithdrawMoneyDto } from './dto/withdraw-money.dto';
 import { resolveCashfreeBankCode } from './utils/cashfree-banks';
 import { LedgerService } from './ledger.service';
+import { PayoutRejectedError } from './payment-provider.interface';
 
 @Injectable()
 export class WalletService {
@@ -185,6 +187,7 @@ export class WalletService {
       currency,
       orderDescription: `Zerify Wallet Top-up ₹${dto.amount}`,
       returnUrl,
+      paymentMethods: dto.paymentMethod === 'card' ? 'cc,dc' : undefined,
       customer: {
         customerId,
         customerPhone,
@@ -266,119 +269,7 @@ export class WalletService {
           this.logger.warn(`Direct UPI collect session call note: ${err.message}`);
         }
       }
-      // 3. Card payment flow
-      else if (dto.paymentMethod === 'card' && dto.card) {
-        try {
-          const cleanCardNumber = dto.card.cardNumber.replace(/\D/g, '');
-          if (cleanCardNumber.length < 13 || cleanCardNumber.length > 19) {
-            throw new BadRequestException('Card number must be between 13 and 19 digits.');
-          }
-
-          const expMonth = parseInt(dto.card.cardExpiryMm, 10);
-          let expYear = parseInt(
-            dto.card.cardExpiryYy.length === 2 ? `20${dto.card.cardExpiryYy}` : dto.card.cardExpiryYy,
-            10,
-          );
-          if (isNaN(expMonth) || expMonth < 1 || expMonth > 12) {
-            throw new BadRequestException('Invalid expiration month (must be between 01 and 12).');
-          }
-
-          const now = new Date();
-          const currentYear = now.getFullYear();
-          const currentMonth = now.getMonth() + 1;
-          if (isNaN(expYear) || expYear < currentYear || (expYear === currentYear && expMonth < currentMonth)) {
-            throw new BadRequestException('Card has expired. Please check the expiration date.');
-          }
-
-          const cleanCvv = dto.card.cardCvv.replace(/\D/g, '');
-          if (cleanCvv.length < 3 || cleanCvv.length > 4) {
-            throw new BadRequestException('CVV code must be 3 or 4 digits.');
-          }
-
-          const cardPayload = {
-            card: {
-              channel: 'link',
-              card_number: cleanCardNumber,
-              card_holder_name: dto.card.cardHolderName || 'Zerify Customer',
-              card_expiry_mm: dto.card.cardExpiryMm.padStart(2, '0'),
-              card_expiry_yy: dto.card.cardExpiryYy.slice(-2),
-              card_cvv: cleanCvv,
-            },
-          };
-
-          let cfPaymentId: string | null = null;
-          let isSimulatedSandboxCard = false;
-
-          try {
-            const cardResponse: any = await this.cashfreeProvider.paySession(cfOrder.paymentSessionId, cardPayload);
-            cfPaymentId = cardResponse?.cf_payment_id ? String(cardResponse.cf_payment_id) : null;
-            this.logger.log(`Initiated Card payment for order ${payment.id} (card: ****${cleanCardNumber.slice(-4)})`);
-          } catch (payErr: any) {
-            const errMsg = payErr.message || '';
-            // If Cashfree merchant does not have S2S card mode enabled (standard in sandbox without PCI-DSS attestation)
-            if (
-              isSandbox &&
-              (errMsg.includes('mode not enabled') ||
-                errMsg.includes('1005') ||
-                errMsg.includes('disabled mode') ||
-                errMsg.includes('feature is not enabled'))
-            ) {
-              this.logger.warn(
-                `Cashfree sandbox S2S mode restriction: ${errMsg}. Activating Sandbox Test Card simulation for card ****${cleanCardNumber.slice(-4)}`,
-              );
-              isSimulatedSandboxCard = true;
-            } else {
-              throw payErr;
-            }
-          }
-
-          if (isSimulatedSandboxCard) {
-            const isFailureCard = cleanCardNumber.endsWith('0005') || cleanCardNumber.endsWith('1112');
-            if (isFailureCard) {
-              await this.prisma.addMoneyPayment.update({
-                where: { id: payment.id },
-                data: {
-                  providerPaymentId: 'sim_fail_card_0005',
-                  status: AddMoneyPaymentStatus.FAILED,
-                },
-              });
-              throw new BadRequestException(
-                'Transaction declined: Card failed authentication or payment test simulator reported decline.',
-              );
-            } else {
-              const simPaymentId = `sim_card_${cleanCardNumber.slice(-4)}_${Date.now()}`;
-              await this.prisma.addMoneyPayment.update({
-                where: { id: payment.id },
-                data: { providerPaymentId: simPaymentId },
-              });
-              this.logger.log(`Sandbox: Registered simulated test card payment ${simPaymentId} for order ${payment.id}`);
-            }
-          } else if (isSandbox && cfPaymentId) {
-            // Determine success or fail based on card number (e.g. failure test cards)
-            const isFailureCard = cleanCardNumber.endsWith('0005') || cleanCardNumber.endsWith('1112');
-            const simStatus = isFailureCard ? 'FAILED' : 'SUCCESS';
-            await this.cashfreeProvider.simulatePayment(cfPaymentId, simStatus).catch((err) => {
-              this.logger.warn(`Sandbox simulate card notice: ${err.message}`);
-            });
-            this.logger.log(`Sandbox: Simulated Card payment status ${simStatus} for payment ID ${cfPaymentId}`);
-          }
-        } catch (err: any) {
-          this.logger.error(`Cashfree Card payment error: ${err.message}`);
-          let msg = err.message || 'Card payment processing failed';
-          const lower = msg.toLowerCase();
-          if (lower.includes('expired')) {
-            msg = 'Card has expired. Please check the expiration date.';
-          } else if (lower.includes('cvv')) {
-            msg = 'The CVV security code provided is invalid.';
-          } else if (lower.includes('card_number') || lower.includes('checksum')) {
-            msg = 'The card number provided is invalid or unsupported.';
-          } else if (lower.includes('declined') || lower.includes('decline')) {
-            msg = 'Card was declined by the bank or payment test simulator.';
-          }
-          throw new BadRequestException(msg);
-        }
-      }
-      // 4. NetBanking payment flow
+      // 3. NetBanking payment flow. Cards are paid in Cashfree's own checkout, never here.
       else if (dto.paymentMethod === 'netbanking') {
         try {
           const numericBankCode = resolveCashfreeBankCode(dto.bankCode, isSandbox);
@@ -503,7 +394,7 @@ export class WalletService {
 
     if (
       cfStatus.status === 'SUCCESSFUL' ||
-      (simulationAllowed && (payment.providerPaymentId?.startsWith('sim_card_') || payment.providerPaymentId?.startsWith('sim_nb_')))
+      (simulationAllowed && payment.providerPaymentId?.startsWith('sim_nb_'))
     ) {
       const updatedWallet = await this.creditWalletAtomically({
         paymentId: payment.id,
@@ -523,7 +414,7 @@ export class WalletService {
         walletBalance: Number(updatedWallet.balancePaise) / 100,
         message: 'Payment verified and funds successfully credited to Zerify Wallet',
       };
-    } else if (cfStatus.status === 'FAILED' || (isSandbox && payment.providerPaymentId?.startsWith('sim_fail_card'))) {
+    } else if (cfStatus.status === 'FAILED') {
       await this.prisma.addMoneyPayment.update({
         where: { id: payment.id },
         data: { status: AddMoneyPaymentStatus.FAILED },
@@ -535,7 +426,7 @@ export class WalletService {
         status: AddMoneyPaymentStatus.FAILED,
         amount: Number(payment.amountPaise) / 100,
         currency: payment.currency,
-        failureReason: cfStatus.failureReason || 'Card payment was declined by issuing bank (Sandbox Simulation)',
+        failureReason: cfStatus.failureReason || 'The payment was declined',
       };
     }
 
@@ -754,7 +645,65 @@ export class WalletService {
   }
 
   /**
-   * Withdraws funds from BrandWallet (Brand) or Milestone Payable (Influencer) to Bank Account, Card, or UPI VPA via Cashfree.
+   * Sends a withdrawal. FAILED means the money can go back to the balance; a
+   * timeout or unclear answer is PROCESSING, because the transfer may have gone through.
+   */
+  private async sendWithdrawal(
+    input: Parameters<CashfreePaymentProvider['directPayoutTransfer']>[0],
+  ): Promise<{ status: 'PROCESSING' | 'COMPLETED' | 'FAILED'; referenceId: string; reason?: string }> {
+    try {
+      const result = await this.cashfreeProvider.directPayoutTransfer(input);
+      return result.status === 'FAILED'
+        ? { ...result, reason: result.reason || 'Cashfree reported the transfer as failed' }
+        : result;
+    } catch (err) {
+      const reason = (err as Error)?.message || 'Withdrawal failed';
+      if (err instanceof PayoutRejectedError) {
+        this.logger.warn(`Withdrawal ${input.transferId} refused: ${reason}`);
+        return { status: 'FAILED', referenceId: input.transferId, reason };
+      }
+      this.logger.error(`Withdrawal ${input.transferId} outcome unknown, left in progress: ${reason}`);
+      return { status: 'PROCESSING', referenceId: input.transferId };
+    }
+  }
+
+  /**
+   * Settles a brand withdrawal once, and returns the money if it failed.
+   * Safe to repeat: only a PENDING withdrawal changes. Returns false if there is none.
+   */
+  async settleBrandWithdrawal(
+    transferId: string,
+    outcome: 'PROCESSING' | 'COMPLETED' | 'FAILED',
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const record = await tx.walletTransaction.findUnique({ where: { id: transferId } });
+      if (!record || record.type !== WalletTransactionType.ADJUSTMENT) return false;
+      if (outcome === 'PROCESSING') return true;
+
+      const claimed = await tx.walletTransaction.updateMany({
+        where: { id: transferId, status: WalletTransactionStatus.PENDING },
+        data:
+          outcome === 'COMPLETED'
+            ? { status: WalletTransactionStatus.COMPLETED }
+            : {
+                status: WalletTransactionStatus.FAILED,
+                description: `Failed: ${record.description ?? 'Withdrawal'} (refunded to wallet)`,
+              },
+      });
+      if (claimed.count === 1 && outcome === 'FAILED') {
+        await tx.brandWallet.update({
+          where: { id: record.walletId },
+          data: { balancePaise: { increment: record.amountPaise } },
+        });
+      } else if (outcome === 'FAILED' && record.status === WalletTransactionStatus.COMPLETED) {
+        this.logger.error(`Withdrawal ${transferId} was returned after completion and needs a manual refund`);
+      }
+      return true;
+    });
+  }
+
+  /**
+   * Withdraws funds from BrandWallet (Brand) or Milestone Payable (Influencer) to a bank account or UPI ID via Cashfree.
    * Influencer withdrawals deduct a 7% Zerify platform service fee.
    */
   async withdrawMoney(userId: string, dto: WithdrawMoneyDto) {
@@ -788,7 +737,6 @@ export class WalletService {
 
     let cleanAccountNumber: string | undefined;
     let cleanIfsc: string | undefined;
-    const cleanCard = dto.card?.cardNumber ? dto.card.cardNumber.replace(/\D/g, '') : undefined;
     const cleanUpi = dto.upiId?.trim();
 
     if (dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking') {
@@ -796,27 +744,24 @@ export class WalletService {
       cleanIfsc = dto.bankAccount?.ifscCode?.trim()?.toUpperCase();
       if (
         !cleanAccountNumber ||
-        !/^\d{6,20}$/.test(cleanAccountNumber) ||
+        !/^\d{9,18}$/.test(cleanAccountNumber) ||
         cleanAccountNumber === `99990000${dto.bankCode || ''}`
       ) {
-        throw new BadRequestException('A valid bank account number (6-20 digits) is required');
+        throw new BadRequestException('A valid bank account number (9-18 digits) is required');
       }
       if (!cleanIfsc || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
         throw new BadRequestException('A valid 11-character bank IFSC code is required');
-      }
-    } else if (dto.payoutMethod === 'card') {
-      if (!cleanCard || cleanCard.length < 13 || cleanCard.length > 19) {
-        throw new BadRequestException('A valid 13 to 19-digit card number is required for Card withdrawal');
       }
     } else if (dto.payoutMethod === 'upi') {
       if (!cleanUpi || !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(cleanUpi)) {
         throw new BadRequestException('A valid UPI ID (e.g. name@okhdfcbank) is required for UPI payout');
       }
     } else {
-      throw new BadRequestException('Invalid payout method. Supported methods: upi, card, netbanking, bank_transfer');
+      throw new BadRequestException('Invalid payout method. Supported methods: upi, netbanking, bank_transfer');
     }
 
-    const transferId = `wd_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    // Also the provider's transfer id, which allows at most 40 letters, digits and underscores.
+    const transferId = `wd_${randomUUID().replace(/-/g, '')}`;
 
     if (brandProfile) {
       // BRAND FLOW (0% fee, from BrandWallet)
@@ -830,8 +775,6 @@ export class WalletService {
       const destLabel =
         dto.payoutMethod === 'upi'
           ? `UPI (${cleanUpi})`
-          : dto.payoutMethod === 'card'
-          ? `Card (••••${cleanCard?.slice(-4) || 'CARD'})`
           : `Bank (${cleanIfsc} ••••${cleanAccountNumber?.slice(-4) || ''})`;
 
       // Reserve and debit wallet balance atomically BEFORE invoking Cashfree transfer
@@ -862,8 +805,10 @@ export class WalletService {
           },
         });
 
-        const txRecord = await tx.walletTransaction.create({
+        await tx.walletTransaction.create({
           data: {
+            // Lets webhooks and status checks find this withdrawal.
+            id: transferId,
             walletId: wallet.id,
             type: WalletTransactionType.ADJUSTMENT,
             status: WalletTransactionStatus.PENDING,
@@ -873,72 +818,39 @@ export class WalletService {
           },
         });
 
-        return { walletId: wallet.id, currency: wallet.currency, updatedWallet: decWallet, txRecordId: txRecord.id };
+        return { walletId: wallet.id, currency: wallet.currency, updatedWallet: decWallet };
       });
 
       const beneficiaryName =
-        dto.payoutMethod === 'card'
-          ? dto.card?.cardHolderName?.trim() || brandProfile.companyName || brandProfile.user?.name || 'Zerify Customer'
-          : dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking'
+        dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking'
           ? dto.bankAccount?.accountHolderName?.trim() || brandProfile.companyName || brandProfile.user?.name || 'Zerify Brand'
           : brandProfile.companyName || brandProfile.user?.name || 'Zerify Brand';
 
       const beneficiaryPhone =
         (brandProfile as any).contactPhone ||
         (brandProfile as any).phone ||
-        (brandProfile.user as any)?.phone ||
-        '9999999999';
-      const beneficiaryEmail = brandProfile.user?.email || 'billing@zerify.in';
+        (brandProfile.user as any)?.phone;
+      const beneficiaryEmail = brandProfile.user?.email;
 
-      let payoutResult: { status: string; referenceId: string; raw?: any };
-      try {
-        payoutResult = await this.cashfreeProvider.directPayoutTransfer({
-          transferId,
-          amount: amountInRupees,
-          transferMode: dto.payoutMethod === 'upi' ? 'upi' : dto.payoutMethod === 'card' ? 'card' : 'banktransfer',
-          beneficiaryName,
-          beneficiaryPhone,
-          beneficiaryEmail,
-          accountNumber: cleanAccountNumber,
-          ifsc: cleanIfsc,
-          vpa: cleanUpi,
-          cardNumber: cleanCard,
-        });
-        if (payoutResult.status === 'FAILED') {
-          throw new Error('Cashfree reported the transfer as failed');
-        }
-      } catch (payoutErr: any) {
-        // Compensate wallet reservation on Cashfree dispatch failure
-        await this.prisma.$transaction(async (tx) => {
-          await tx.brandWallet.update({
-            where: { id: reserved.walletId },
-            data: { balancePaise: { increment: amountPaise } },
-          });
-          await tx.walletTransaction.update({
-            where: { id: reserved.txRecordId },
-            data: {
-              status: WalletTransactionStatus.FAILED,
-              description: `Failed withdrawal to ${destLabel} [Transfer: ${transferId}] — refunded to wallet`,
-            },
-          });
-        });
-        this.logger.error(`Cashfree withdrawal failure: ${payoutErr.message}`);
-        throw new BadRequestException(payoutErr.message || 'Failed to process payout via Cashfree');
+      const payoutResult = await this.sendWithdrawal({
+        transferId,
+        amount: amountInRupees,
+        transferMode: dto.payoutMethod === 'upi' ? 'upi' : 'banktransfer',
+        beneficiaryName,
+        beneficiaryPhone,
+        beneficiaryEmail,
+        accountNumber: cleanAccountNumber,
+        ifsc: cleanIfsc,
+        vpa: cleanUpi,
+      });
+      if (payoutResult.status === 'FAILED') {
+        await this.settleBrandWithdrawal(transferId, 'FAILED');
+        throw new BadRequestException(payoutResult.reason);
       }
-
-      const providerSucceeded =
-        payoutResult.status?.toUpperCase() === 'SUCCESS' ||
-        payoutResult.status?.toUpperCase() === 'COMPLETED';
+      const providerSucceeded = payoutResult.status === 'COMPLETED';
+      if (providerSucceeded) await this.settleBrandWithdrawal(transferId, 'COMPLETED');
 
       await this.prisma.$transaction(async (tx) => {
-        await tx.walletTransaction.update({
-          where: { id: reserved.txRecordId },
-          data: {
-            status: providerSucceeded ? WalletTransactionStatus.COMPLETED : WalletTransactionStatus.PENDING,
-            description: `Withdrawal to ${destLabel} [Ref: ${payoutResult.referenceId}]`,
-          },
-        });
-
         if (dto.saveDestination) {
           const currentEscrow = (brandProfile.escrowSetup as any) || {};
           if (dto.payoutMethod === 'upi' && cleanUpi) {
@@ -991,7 +903,7 @@ export class WalletService {
         payoutMethod: dto.payoutMethod,
         status: providerSucceeded ? 'COMPLETED' : 'PROCESSING',
         newBalance: Number(reserved.updatedWallet.balancePaise) / 100,
-        message: `Successfully initiated withdrawal of ₹${amountInRupees} via ${dto.payoutMethod === 'upi' ? 'UPI' : 'Bank Transfer'}.`,
+        message: `${providerSucceeded ? 'Completed' : 'Started'} withdrawal of ₹${amountInRupees} via ${dto.payoutMethod === 'upi' ? 'UPI' : 'Bank Transfer'}.`,
       };
     } else {
       // INFLUENCER FLOW (7% Zerify Platform Fee computed server-side in minor units)
@@ -1056,6 +968,10 @@ export class WalletService {
             status: PayoutStatus.PENDING,
             provider: 'CASHFREE',
             idempotencyKey: transferId,
+            // Stored before sending, so an unclear outcome can be looked up.
+            providerPayoutId: transferId,
+            attempts: 1,
+            lastAttemptAt: new Date(),
           },
         });
 
@@ -1100,93 +1016,54 @@ export class WalletService {
       });
 
       const beneficiaryName =
-        dto.payoutMethod === 'card'
-          ? dto.card?.cardHolderName?.trim() || influencerProfile!.user?.name || influencerProfile!.handle || 'Creator'
-          : dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking'
+        dto.payoutMethod === 'bank_transfer' || dto.payoutMethod === 'netbanking'
           ? dto.bankAccount?.accountHolderName?.trim() || influencerProfile!.user?.name || influencerProfile!.handle || 'Creator'
           : influencerProfile!.user?.name || influencerProfile!.handle || 'Creator';
 
-      const beneficiaryPhone = (influencerProfile!.user as any)?.phoneNumber || '9999999999';
-      const beneficiaryEmail = influencerProfile!.user?.email || 'creator@zerify.in';
+      const beneficiaryPhone = (influencerProfile!.user as any)?.phoneNumber;
+      const beneficiaryEmail = influencerProfile!.user?.email;
 
-      let payoutResult: { status: string; referenceId: string; raw?: any };
-      try {
-        payoutResult = await this.cashfreeProvider.directPayoutTransfer({
-          transferId,
-          amount: netPayoutRupees,
-          transferMode: dto.payoutMethod === 'upi' ? 'upi' : dto.payoutMethod === 'card' ? 'card' : 'banktransfer',
-          beneficiaryName,
-          beneficiaryPhone,
-          beneficiaryEmail,
-          accountNumber: cleanAccountNumber,
-          ifsc: cleanIfsc,
-          vpa: cleanUpi,
-          cardNumber: cleanCard,
+      const payoutResult = await this.sendWithdrawal({
+        transferId,
+        amount: netPayoutRupees,
+        transferMode: dto.payoutMethod === 'upi' ? 'upi' : 'banktransfer',
+        beneficiaryName,
+        beneficiaryPhone,
+        beneficiaryEmail,
+        accountNumber: cleanAccountNumber,
+        ifsc: cleanIfsc,
+        vpa: cleanUpi,
+      });
+      const finalStatus =
+        payoutResult.status === 'COMPLETED' ? PayoutStatus.COMPLETED : PayoutStatus.PROCESSING;
+
+      await this.prisma.$transaction(async (tx) => {
+        // Only an open payout may change: a webhook can settle it first.
+        const claimed = await tx.zerifyPayout.updateMany({
+          where: {
+            id: reservation.payoutId,
+            status: { in: [PayoutStatus.PENDING, PayoutStatus.PROCESSING] },
+          },
+          data:
+            payoutResult.status === 'FAILED'
+              ? { status: PayoutStatus.FAILED, failureReason: payoutResult.reason }
+              : { status: finalStatus },
         });
-        if (payoutResult.status === 'FAILED') {
-          throw new Error('Cashfree reported the transfer as failed');
-        }
-      } catch (payoutErr: any) {
-        // Compensate reserved ledger balance and mark payout FAILED on dispatch error
-        await this.prisma.$transaction(async (tx) => {
-          await tx.zerifyPayout.update({
-            where: { id: reservation.payoutId },
-            data: {
-              status: PayoutStatus.FAILED,
-              failureReason: payoutErr.message || 'Failed to process payout via Cashfree',
-            },
-          });
-          await this.ledgerService.postTransaction(
+        if (payoutResult.status === 'FAILED' && claimed.count === 1) {
+          await this.ledgerService.recordPayoutFailed(
             {
-              referenceType: 'PAYOUT_REVERSAL',
-              referenceId: transferId,
-              description: `Creator withdrawal reversed after dispatch failure (${transferId})`,
-              idempotencyKey: `wd:${transferId}:reversal`,
+              payoutId: reservation.payoutId,
+              influencerProfileId: influencerProfile!.id,
+              netAmountMinor: netPayoutPaise,
+              tdsAmountMinor: 0n,
+              feeAmountMinor: zerifyFeePaise,
               currency: 'INR',
-              legs: [
-                {
-                  ownerType: 'PLATFORM',
-                  ownerId: null,
-                  accountType: FinancialAccountType.PLATFORM_REVENUE,
-                  direction: LedgerDirection.DEBIT,
-                  amountMinor: zerifyFeePaise,
-                },
-                {
-                  ownerType: 'PLATFORM',
-                  ownerId: null,
-                  accountType: FinancialAccountType.PAYMENT_CLEARING,
-                  direction: LedgerDirection.DEBIT,
-                  amountMinor: netPayoutPaise,
-                },
-                {
-                  ownerType: 'INFLUENCER',
-                  ownerId: influencerProfile!.id,
-                  accountType: FinancialAccountType.INFLUENCER_PAYABLE,
-                  direction: LedgerDirection.CREDIT,
-                  amountMinor: grossPaise,
-                },
-              ],
             },
             tx as any,
           );
-        });
-        this.logger.error(`Cashfree creator withdrawal failure: ${payoutErr.message}`);
-        throw new BadRequestException(payoutErr.message || 'Failed to process payout via Cashfree');
-      }
-
-      const finalStatus =
-        payoutResult.status?.toUpperCase() === 'SUCCESS' ||
-        payoutResult.status?.toUpperCase() === 'COMPLETED'
-          ? PayoutStatus.COMPLETED
-          : PayoutStatus.PROCESSING;
-
-      await this.prisma.zerifyPayout.update({
-        where: { id: reservation.payoutId },
-        data: {
-          status: finalStatus,
-          providerPayoutId: payoutResult.referenceId,
-        },
+        }
       });
+      if (payoutResult.status === 'FAILED') throw new BadRequestException(payoutResult.reason);
 
       const newBalance = Math.max(0, Number(reservation.newBalanceMinor) / 100);
 
@@ -1201,7 +1078,7 @@ export class WalletService {
         payoutMethod: dto.payoutMethod,
         status: finalStatus,
         newBalance,
-        message: `Successfully initiated withdrawal of ₹${netPayoutRupees.toLocaleString('en-IN')} (after 7% Zerify platform fee: ₹${zerifyFee.toLocaleString('en-IN')}) via ${dto.payoutMethod.toUpperCase()}.`,
+        message: `${finalStatus === PayoutStatus.COMPLETED ? 'Completed' : 'Started'} withdrawal of ₹${netPayoutRupees.toLocaleString('en-IN')} (after 7% Zerify platform fee: ₹${zerifyFee.toLocaleString('en-IN')}) via ${dto.payoutMethod.toUpperCase()}.`,
       };
     }
   }

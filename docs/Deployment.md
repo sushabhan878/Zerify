@@ -88,7 +88,9 @@
 | `CASHFREE_CLIENT_SECRET` | Cashfree client secret |
 | `CASHFREE_ENVIRONMENT` | `sandbox` or `production` |
 | `CASHFREE_API_VERSION` | API version |
-| `CASHFREE_WEBHOOK_SECRET` | Webhook signature secret |
+| `CASHFREE_WEBHOOK_SECRET` | Optional extra webhook secret. Cashfree signs with the payment or payout client secret, which are always tried |
+| `CASHFREE_PAYOUT_CLIENT_ID` | Payouts client ID (separate from the payment keys). Without it, withdrawals are simulated in sandbox and refused in production |
+| `CASHFREE_PAYOUT_CLIENT_SECRET` | Payouts client secret |
 | `CASHFREE_RETURN_URL` | Payment return URL |
 | `CASHFREE_WEBHOOK_URL` | Webhook endpoint URL |
 
@@ -276,7 +278,10 @@ volumes:
 
 ### Payments
 - [ ] Cashfree environment set to `production`
-- [ ] Webhook URL accessible from Cashfree servers
+- [ ] Webhook URL accessible from Cashfree servers, and registered for both Payment Gateway and Payouts (version V2)
+- [ ] Payouts keys set, and the server's fixed IP address whitelisted for Payment Gateway and Payouts
+- [ ] Website domain whitelisted for Cashfree checkout
+- [ ] No wallet balances left over from sandbox payments
 - [ ] Webhook signature verification enabled
 - [ ] Idempotency keys used for all mutations
 

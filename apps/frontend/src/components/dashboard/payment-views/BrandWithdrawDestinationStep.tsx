@@ -152,8 +152,8 @@ export default function BrandWithdrawDestinationStep({
         return;
       }
       const cleanAcc = accountNumber.replace(/\D/g, '');
-      if (cleanAcc.length < 8 || cleanAcc.length > 20) {
-        setErrorMsg('Please enter a valid bank account number (8 to 20 digits)');
+      if (cleanAcc.length < 9 || cleanAcc.length > 18) {
+        setErrorMsg('Please enter a valid bank account number (9 to 18 digits)');
         return;
       }
       if (cleanAcc !== confirmAccountNumber.replace(/\D/g, '')) {
@@ -248,7 +248,7 @@ export default function BrandWithdrawDestinationStep({
               {format(successData.amount, { showDecimals: true })}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Transferred directly to {successData.destination}
+              On its way to {successData.destination}
             </p>
           </div>
 

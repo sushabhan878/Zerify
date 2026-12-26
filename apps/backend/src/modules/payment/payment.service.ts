@@ -44,8 +44,14 @@ const PAYMENT_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
     PaymentStatus.REFUNDED,
   ],
   [PaymentStatus.REFUNDED]: [],
-  [PaymentStatus.FAILED]: [PaymentStatus.PENDING, PaymentStatus.CANCELLED],
-  [PaymentStatus.CANCELLED]: [PaymentStatus.PENDING],
+  // The payer can retry a declined or superseded order at the provider, so a
+  // confirmed success still has to be booked.
+  [PaymentStatus.FAILED]: [
+    PaymentStatus.PENDING,
+    PaymentStatus.CANCELLED,
+    PaymentStatus.SUCCESSFUL,
+  ],
+  [PaymentStatus.CANCELLED]: [PaymentStatus.PENDING, PaymentStatus.SUCCESSFUL],
 };
 
 export interface CreateOrderParams {
@@ -61,7 +67,6 @@ export interface CreateOrderParams {
   provider?: string;
   metadata?: Record<string, unknown>;
   paymentMethod?: 'upi' | 'card' | 'netbanking';
-  card?: any;
   upiId?: string;
   channel?: string;
   bankCode?: string;
@@ -173,6 +178,7 @@ export class PaymentService {
         currency,
         orderDescription: `Zerify campaign funding ${payment.id}`,
         returnUrl: params.returnUrl ?? '',
+        paymentMethods: params.paymentMethod === 'card' ? 'cc,dc' : undefined,
       });
 
       const updated = await this.repository.updatePayment(
@@ -183,87 +189,6 @@ export class PaymentService {
         },
         client,
       );
-
-      // If direct card payment was submitted, execute the payment session immediately
-      if (params.paymentMethod === 'card' && params.card && order.paymentSessionId) {
-        try {
-          const cleanCardNumber = params.card.cardNumber.replace(/\D/g, '');
-          const cardPayload = {
-            card: {
-              channel: 'link',
-              card_number: cleanCardNumber,
-              card_holder_name: params.card.cardHolderName || 'Zerify Customer',
-              card_expiry_mm: (params.card.cardExpiryMm || '03').padStart(2, '0'),
-              card_expiry_yy: (params.card.cardExpiryYy || '28').slice(-2),
-              card_cvv: (params.card.cardCvv || '123').replace(/\D/g, ''),
-            },
-          };
-          if ((provider as any).paySession) {
-            let cfPaymentId: string | null = null;
-            let isSimulatedSandboxCard = false;
-            try {
-              const cardRes: any = await (provider as any).paySession(order.paymentSessionId, cardPayload);
-              cfPaymentId = cardRes?.cf_payment_id ? String(cardRes.cf_payment_id) : null;
-            } catch (paySessionErr: any) {
-              const errMsg = paySessionErr.message || '';
-              if (
-                process.env.CASHFREE_ENVIRONMENT !== 'production' &&
-                (errMsg.includes('mode not enabled') ||
-                  errMsg.includes('1005') ||
-                  errMsg.includes('disabled mode') ||
-                  errMsg.includes('feature is not enabled'))
-              ) {
-                this.logger.warn(`Cashfree sandbox S2S mode restriction: ${errMsg}. Activating Sandbox Test Card simulation.`);
-                isSimulatedSandboxCard = true;
-              } else {
-                throw paySessionErr;
-              }
-            }
-
-            if (isSimulatedSandboxCard || order.paymentSessionId?.startsWith('sandbox_session_')) {
-              const isFailure = cleanCardNumber.endsWith('0005') || cleanCardNumber.endsWith('1112');
-              if (isFailure) {
-                await this.repository.updatePayment(
-                  payment.id,
-                  {
-                    status: PaymentStatus.FAILED,
-                    failureReason:
-                      'Transaction declined: Card failed authentication or payment test simulator reported decline.',
-                  },
-                  client,
-                );
-                throw new BadRequestException(
-                  'Transaction declined: Card failed authentication or payment test simulator reported decline.',
-                );
-              } else {
-                await this.repository.updatePayment(
-                  payment.id,
-                  { metadata: { ...((payment.metadata as any) || {}), simulatedSandboxCard: true } as any },
-                  client,
-                );
-              }
-            } else if (cfPaymentId && (provider as any).simulatePayment) {
-              const isFailure = cleanCardNumber.endsWith('0005') || cleanCardNumber.endsWith('1112');
-              const simStatus = isFailure ? 'FAILED' : 'SUCCESS';
-              await (provider as any).simulatePayment(cfPaymentId, simStatus).catch(() => {});
-            }
-          }
-        } catch (err: any) {
-          this.logger.error(`Cashfree Campaign Card payment error: ${err.message}`);
-          let msg = err.message || 'Card payment processing failed';
-          const lower = msg.toLowerCase();
-          if (lower.includes('expired')) {
-            msg = 'Card has expired. Please check the expiration date.';
-          } else if (lower.includes('cvv')) {
-            msg = 'The CVV security code provided is invalid.';
-          } else if (lower.includes('card_number') || lower.includes('checksum')) {
-            msg = 'The card number provided is invalid or unsupported.';
-          } else if (lower.includes('declined') || lower.includes('decline')) {
-            msg = 'Card was declined by the bank or payment test simulator.';
-          }
-          throw new BadRequestException(msg);
-        }
-      }
 
       // If direct netbanking payment was submitted, execute the payment session
       if (params.paymentMethod === 'netbanking' && order.paymentSessionId) {
@@ -471,8 +396,7 @@ export class PaymentService {
       status.status !== 'FAILED' &&
       isSandbox &&
       process.env.ALLOW_PAYMENT_SIMULATION === 'true' &&
-      (metadata?.simulatedSandboxCard ||
-        metadata?.simulatedSandboxNetBanking ||
+      (metadata?.simulatedSandboxNetBanking ||
         metadata?.simulatedSandboxUpi ||
         payment.providerSessionId?.startsWith('sandbox_session_'))
     ) {
@@ -511,6 +435,8 @@ export class PaymentService {
    */
   async applyProviderStatus(paymentId: string, status: OrderStatusResult) {
     return this.repository.runInTransaction(async (client) => {
+      // The webhook and the browser's status check often arrive together.
+      await this.repository.lockPaymentRow(paymentId, client);
       const payment = await this.repository.findPaymentById(paymentId, client);
       if (!payment) throw new NotFoundException(`Payment ${paymentId} not found`);
 
@@ -559,7 +485,9 @@ export class PaymentService {
       }
 
       if (status.status === 'FAILED') {
-        if (payment.status === PaymentStatus.FAILED) return payment;
+        if (payment.status === PaymentStatus.FAILED || payment.status === PaymentStatus.CANCELLED) {
+          return payment;
+        }
         this.assertTransition(payment.status, PaymentStatus.FAILED);
         const updated = await this.repository.updatePayment(
           paymentId,
@@ -716,7 +644,7 @@ export class PaymentService {
     const provider = this.providerFactory.getProvider(payment.provider);
 
     return this.repository.runInTransaction(async (client) => {
-      await (this.repository as any).lockPaymentRow?.(payment.id, client);
+      await this.repository.lockPaymentRow(payment.id, client);
       const txRefunded = await this.repository.sumRefundsForPayment(payment.id, client);
       if (payment.amountMinor - txRefunded < requestedMinor) {
         throw new ConflictException('Refund exceeds remaining payment refundable balance');

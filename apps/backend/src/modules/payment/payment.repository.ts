@@ -232,6 +232,12 @@ export class PaymentRepository {
     }
   }
 
+  async lockPayoutRow(payoutId: string, client: PrismaLike) {
+    if (typeof (client as any).$queryRaw === 'function') {
+      await (client as any).$queryRaw`SELECT id FROM zerify_payouts WHERE id = ${payoutId} FOR UPDATE`;
+    }
+  }
+
   async lockInfluencerRow(influencerProfileId: string, client: PrismaLike) {
     if (typeof (client as any).$queryRaw === 'function') {
       await (client as any).$queryRaw`SELECT id FROM influencer_profiles WHERE id = ${influencerProfileId} FOR UPDATE`;

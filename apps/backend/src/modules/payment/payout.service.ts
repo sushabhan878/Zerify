@@ -7,17 +7,22 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { PayoutStatus, Prisma } from '@prisma/client';
+import { FinancialAccountType, PayoutStatus } from '@prisma/client';
 import { PaymentRepository, PrismaLike } from './payment.repository';
 import { LedgerService } from './ledger.service';
 import { AuditService } from './audit.service';
 import { PaymentProviderFactory } from './providers/payment-provider.factory';
-import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider.interface';
+import { CreatePayoutResult, PAYMENT_PROVIDER, PaymentProvider, PayoutRejectedError } from './payment-provider.interface';
 import { toMinor } from './money.util';
 
 /** Legal payout status transitions (TRD §31). */
 const PAYOUT_TRANSITIONS: Record<PayoutStatus, PayoutStatus[]> = {
-  [PayoutStatus.PENDING]: [PayoutStatus.PROCESSING, PayoutStatus.CANCELLED, PayoutStatus.FAILED],
+  [PayoutStatus.PENDING]: [
+    PayoutStatus.PROCESSING,
+    PayoutStatus.COMPLETED,
+    PayoutStatus.CANCELLED,
+    PayoutStatus.FAILED,
+  ],
   [PayoutStatus.PROCESSING]: [PayoutStatus.COMPLETED, PayoutStatus.FAILED],
   // A failed payout is retryable; completed and cancelled are terminal.
   [PayoutStatus.FAILED]: [PayoutStatus.PROCESSING, PayoutStatus.CANCELLED],
@@ -237,9 +242,9 @@ export class PayoutService {
   /**
    * Sends a payout to the provider. Split out so retries reuse the same path.
    *
-   * The state write and its ledger posting share one transaction, but the
-   * provider call itself sits before it — a slow or failed provider response
-   * leaves no partial financial state behind.
+   * The transfer id is stored before the provider is called, so a crash or a
+   * timeout leaves a PROCESSING payout that can be looked up, never one whose
+   * money was returned while the transfer went through.
    */
   private async dispatch(payoutId: string) {
     const payout = await this.repository.findPayoutById(payoutId);
@@ -262,98 +267,123 @@ export class PayoutService {
     }
 
     const provider = this.providerFactory.getProvider(payout.provider);
-    let result: { providerPayoutId: string; status: string; raw?: unknown };
-    try {
-      result = await provider.createPayout({
-        payoutId: payout.id,
-        beneficiaryReference: beneficiary.providerBeneficiaryId,
-        amountMinor: Number(payout.amountMinor),
-        currency: payout.currency,
-      });
-    } catch (err) {
-      await this.repository.runInTransaction(async (client) => {
-        await this.repository.updatePayout(
-          payout.id,
-          {
-            status: PayoutStatus.FAILED,
-            failureReason: (err as Error)?.message?.slice(0, 500) ?? 'Dispatch failed',
-            attempts: payout.attempts + 1,
-            lastAttemptAt: new Date(),
-          },
-          client,
-        );
-        await this.ledger.recordPayoutFailed(
-          {
-            payoutId: payout.id,
-            influencerProfileId: payout.influencerProfileId,
-            netAmountMinor: payout.amountMinor,
-            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
-            currency: payout.currency,
-          },
-          client,
-        );
-      });
-      throw err;
-    }
-
-    const status = this.mapProviderPayoutStatus(result.status);
-
-    return this.repository.runInTransaction(async (client) => {
-      const updated = await this.repository.updatePayout(
+    // A failed id cannot be reused, so every attempt has its own.
+    const attempt = payout.attempts + 1;
+    const transferId = `${payout.id.replace(/[^A-Za-z0-9]/g, '_')}_${attempt}`;
+    await this.repository.runInTransaction(async (client) => {
+      await this.repository.updatePayout(
         payout.id,
         {
-          status,
-          providerPayoutId: result.providerPayoutId,
-          attempts: payout.attempts + 1,
+          status: PayoutStatus.PROCESSING,
+          providerPayoutId: transferId,
+          attempts: attempt,
           lastAttemptAt: new Date(),
         },
         client,
       );
-
       await this.audit.record(
         {
           action: 'PAYOUT_DISPATCHED',
           entityType: 'PAYOUT',
           entityId: payout.id,
           previousStatus: payout.status,
-          newStatus: status,
+          newStatus: PayoutStatus.PROCESSING,
           metadata: {
             influencerProfileId: payout.influencerProfileId,
             campaignId: payout.campaignId ?? null,
-            providerPayoutId: result.providerPayoutId,
-            attempt: payout.attempts + 1,
+            providerPayoutId: transferId,
+            attempt,
           },
         },
         { actorType: 'SYSTEM' },
         client,
       );
-
-      if (status === PayoutStatus.FAILED) {
-        await this.ledger.recordPayoutFailed(
-          {
-            payoutId: payout.id,
-            influencerProfileId: payout.influencerProfileId,
-            netAmountMinor: payout.amountMinor,
-            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
-            currency: payout.currency,
-          },
-          client,
-        );
-      } else if (status === PayoutStatus.COMPLETED) {
-        await this.onPayoutCompleted(updated, client);
-      }
-
-      return updated;
     });
+
+    let result: CreatePayoutResult;
+    try {
+      result = await provider.createPayout({
+        payoutId: transferId,
+        beneficiaryReference: beneficiary.providerBeneficiaryId,
+        amountMinor: Number(payout.amountMinor),
+        currency: payout.currency,
+      });
+    } catch (err) {
+      if (err instanceof PayoutRejectedError) {
+        await this.applyPayoutStatus(payout.id, PayoutStatus.FAILED, err.message.slice(0, 500));
+        throw err;
+      }
+      this.logger.error(
+        `Payout ${payout.id} outcome unknown, left in progress: ${(err as Error)?.message}`,
+      );
+      return this.getPayout(payout.id);
+    }
+
+    return this.applyPayoutStatus(
+      payout.id,
+      this.mapProviderPayoutStatus(result.status),
+      result.failureReason,
+    );
   }
 
-  /** Retries a failed payout (TRD §15). Attempt counting is enforced. */
+  /**
+   * Retries a failed payout (TRD §15). Attempt counting is enforced.
+   *
+   * The failure returned the money to the creator's balance, so the retry has
+   * to take it out again before anything is sent.
+   */
   async retryPayout(payoutId: string) {
-    const payout = await this.repository.findPayoutById(payoutId);
-    if (!payout) throw new NotFoundException(`Payout ${payoutId} not found`);
-    if (payout.status !== PayoutStatus.FAILED) {
-      throw new ConflictException(`Only FAILED payouts can be retried (is ${payout.status})`);
-    }
+    await this.repository.runInTransaction(async (client) => {
+      await this.repository.lockPayoutRow(payoutId, client);
+      const payout = await this.repository.findPayoutById(payoutId, client);
+      if (!payout) throw new NotFoundException(`Payout ${payoutId} not found`);
+      if (payout.status !== PayoutStatus.FAILED) {
+        throw new ConflictException(`Only FAILED payouts can be retried (is ${payout.status})`);
+      }
+      if (!payout.beneficiaryId) {
+        throw new ConflictException(
+          'This withdrawal cannot be retried. The money is back in the creator\'s balance, so they can withdraw it again.',
+        );
+      }
+      if (payout.attempts >= MAX_PAYOUT_ATTEMPTS) {
+        throw new ConflictException(
+          `Payout ${payoutId} exhausted its ${MAX_PAYOUT_ATTEMPTS} attempts`,
+        );
+      }
+
+      await this.repository.lockInfluencerRow(payout.influencerProfileId, client);
+      const balance = await this.ledger.getBalance(
+        {
+          ownerType: 'INFLUENCER',
+          ownerId: payout.influencerProfileId,
+          accountType: FinancialAccountType.INFLUENCER_PAYABLE,
+          currency: payout.currency,
+        },
+        client,
+      );
+      const tdsAmountMinor = payout.tdsAmountMinor ?? 0n;
+      if (payout.amountMinor + tdsAmountMinor > balance) {
+        throw new ConflictException(`Requested payout exceeds the influencer's payable balance`);
+      }
+      await this.ledger.recordPayoutInitiated(
+        {
+          payoutId: payout.id,
+          influencerProfileId: payout.influencerProfileId,
+          campaignId: payout.campaignId,
+          netAmountMinor: payout.amountMinor,
+          tdsAmountMinor,
+          currency: payout.currency,
+          attempt: payout.attempts + 1,
+        },
+        client,
+      );
+      // Forget the failed transfer, so a status check cannot settle the new attempt with it.
+      await this.repository.updatePayout(
+        payout.id,
+        { status: PayoutStatus.PENDING, providerPayoutId: null },
+        client,
+      );
+    });
     return this.dispatch(payoutId);
   }
 
@@ -389,11 +419,15 @@ export class PayoutService {
     source: 'webhook' | 'api' = 'api',
   ) {
     return this.repository.runInTransaction(async (client) => {
+      await this.repository.lockPayoutRow(payoutId, client);
       const payout = await this.repository.findPayoutById(payoutId, client);
       if (!payout) throw new NotFoundException(`Payout ${payoutId} not found`);
       if (payout.status === status) return payout;
 
       if (!PAYOUT_TRANSITIONS[payout.status]?.includes(status)) {
+        if (payout.status === PayoutStatus.COMPLETED && status === PayoutStatus.FAILED) {
+          this.logger.error(`Payout ${payoutId} was returned after completion and needs a manual refund`);
+        }
         this.logger.warn(
           `Ignoring illegal payout transition ${payout.status} → ${status} for ${payoutId}`,
         );
@@ -426,13 +460,19 @@ export class PayoutService {
       if (status === PayoutStatus.COMPLETED) {
         await this.onPayoutCompleted(updated, client);
       } else if (status === PayoutStatus.FAILED) {
+        // Withdrawals took a fee on top of the net amount and tax; return it as well.
+        const tdsAmountMinor = payout.tdsAmountMinor ?? 0n;
+        const feeAmountMinor =
+          (payout.grossAmountMinor ?? 0n) - payout.amountMinor - tdsAmountMinor;
         await this.ledger.recordPayoutFailed(
           {
             payoutId: payout.id,
             influencerProfileId: payout.influencerProfileId,
             netAmountMinor: payout.amountMinor,
-            tdsAmountMinor: payout.tdsAmountMinor ?? 0n,
+            tdsAmountMinor,
+            feeAmountMinor: feeAmountMinor > 0n ? feeAmountMinor : 0n,
             currency: payout.currency,
+            attempt: payout.attempts,
           },
           client,
         );
@@ -465,19 +505,13 @@ export class PayoutService {
 
   private mapProviderPayoutStatus(status: string): PayoutStatus {
     switch ((status || '').toUpperCase()) {
-      case 'PENDING':
-        return PayoutStatus.PENDING;
       case 'COMPLETED':
-      case 'SUCCESS':
         return PayoutStatus.COMPLETED;
-      case 'PROCESSING':
-        return PayoutStatus.PROCESSING;
       case 'FAILED':
-      case 'REVERSED':
-      case 'REJECTED':
         return PayoutStatus.FAILED;
       default:
-        return PayoutStatus.PENDING;
+        // Not settled, or not known: the money stays reserved.
+        return PayoutStatus.PROCESSING;
     }
   }
 }

@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 /**
  * Provider abstraction for the Payments domain.
  *
@@ -19,6 +21,8 @@ export interface CreateOrderInput {
   returnUrl: string;
   /** ISO-8601 timestamp after which the order should expire. */
   expiresAt?: string;
+  /** Restricts the provider's checkout to these methods, e.g. "cc,dc". */
+  paymentMethods?: string;
   /** Customer details required by PG providers like Cashfree. */
   customer?: {
     customerId?: string;
@@ -75,11 +79,13 @@ export interface CreatePayoutInput {
 export interface CreatePayoutResult {
   providerPayoutId: string;
   status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+  failureReason?: string;
 }
 
 export interface PayoutStatusResult {
   providerPayoutId: string;
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+  /** NOT_FOUND: the provider has no transfer with this id. */
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'UNKNOWN' | 'NOT_FOUND';
   failureCode?: string;
   failureReason?: string;
 }
@@ -103,6 +109,13 @@ export interface VerifyWebhookResult {
   };
 }
 
+/**
+ * The provider definitely did not accept a transfer, so the money can go back
+ * to the balance. Any other error (timeout, 5xx, dropped connection) proves
+ * nothing: the transfer must stay pending until its status is known.
+ */
+export class PayoutRejectedError extends BadRequestException {}
+
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
 /**
@@ -118,6 +131,7 @@ export interface PaymentProvider {
 
   createRefund(input: CreateRefundInput): Promise<CreateRefundResult>;
 
+  /** Throws {@link PayoutRejectedError} only when the transfer was definitely refused. */
   createPayout(input: CreatePayoutInput): Promise<CreatePayoutResult>;
   getPayout(providerPayoutId: string): Promise<PayoutStatusResult>;
 

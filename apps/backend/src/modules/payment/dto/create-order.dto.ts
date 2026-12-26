@@ -1,6 +1,4 @@
-import { IsOptional, IsString, IsNumber, IsUUID, IsIn, MaxLength, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
-import { CardPaymentDetailsDto } from './add-money.dto';
+import { IsOptional, IsString, IsNumber, IsUUID, IsIn, MaxLength } from 'class-validator';
 
 export class CreateOrderDto {
   @IsOptional()
@@ -26,13 +24,8 @@ export class CreateOrderDto {
   returnUrl?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['upi', 'card', 'netbanking'])
   paymentMethod?: 'upi' | 'card' | 'netbanking';
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => CardPaymentDetailsDto)
-  card?: CardPaymentDetailsDto;
 
   @IsOptional()
   @IsString()

@@ -13,6 +13,7 @@ import UpiPaymentTab from './UpiPaymentTab';
 import NetBankingTab from './NetBankingTab';
 import OrderSummaryBreakdown from './OrderSummaryBreakdown';
 import CheckoutStatusModal from './CheckoutStatusModal';
+import { loadCashfreeSDK } from './cashfree-loader';
 import { isSandboxEnvironment } from '@/utils/payment-env';
 
 export interface ZerifyCheckoutContainerProps {
@@ -55,22 +56,6 @@ export default function ZerifyCheckoutContainer({
   // State
   const [activeTab, setActiveTab] = useState<'CARD' | 'UPI' | 'NETBANKING'>('UPI');
   const [showQrCode, setShowQrCode] = useState(false);
-
-  // Card details state (pre-loaded with official Cashfree sandbox test card in development/sandbox)
-  const [cardNumber, setCardNumber] = useState('4706 1312 1121 2123');
-  const [cardHolderName, setCardHolderName] = useState('Test');
-  const [expiryDate, setExpiryDate] = useState('03 / 28');
-  const [cvv, setCvv] = useState('123');
-
-  // Clear card details in production on mount
-  React.useEffect(() => {
-    if (!isSandboxEnvironment()) {
-      setCardNumber('');
-      setCardHolderName('');
-      setExpiryDate('');
-      setCvv('');
-    }
-  }, []);
 
   // UPI & NetBanking state
   const [upiId, setUpiId] = useState('');
@@ -323,49 +308,7 @@ export default function ZerifyCheckoutContainer({
       }
     }
 
-    if (activeTab === 'CARD') {
-      const cleanNum = cardNumber.replace(/\D/g, '');
-      if (cleanNum.length < 15 || cleanNum.length > 16) {
-        toastError('Please enter a valid 15 or 16-digit card number');
-        return;
-      }
-      if (!cardHolderName || !cardHolderName.trim()) {
-        toastError('Please enter the cardholder name');
-        return;
-      }
-      const expiryParts = expiryDate.split('/').map((s) => s.trim());
-      if (
-        expiryParts.length !== 2 ||
-        !expiryParts[0] ||
-        !expiryParts[1] ||
-        Number(expiryParts[0]) < 1 ||
-        Number(expiryParts[0]) > 12
-      ) {
-        toastError('Please enter a valid expiry date in MM / YY format');
-        return;
-      }
-
-      // Validate expiration date is not in the past
-      const month = parseInt(expiryParts[0], 10);
-      let year = parseInt(expiryParts[1], 10);
-      if (year < 100) year += 2000;
-      const now = new Date();
-      if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
-        toastError('This card has expired. Please check the expiration date.');
-        return;
-      }
-
-      if (!cvv || cvv.length < 3 || cvv.length > 4) {
-        toastError('Please enter a valid 3 or 4-digit CVV');
-        return;
-      }
-    }
-
     if (activeTab === 'NETBANKING') {
-      if (mode === 'WITHDRAW') {
-        toastError('Please select UPI or Card, or enter full Bank Transfer account details via Withdrawal Settings.');
-        return;
-      }
       if (!selectedBank || !selectedBank.trim()) {
         toastError('Please select a bank for Net Banking');
         return;
@@ -383,8 +326,6 @@ export default function ZerifyCheckoutContainer({
       };
 
       const isCard = activeTab === 'CARD';
-      const cleanCard = cardNumber.replace(/\D/g, '');
-      const [cardExpiryMm, cardExpiryYy] = expiryDate.split('/').map((s) => s.trim());
 
       // Dedicated Withdrawal flow handler
       if (mode === 'WITHDRAW') {
@@ -393,23 +334,10 @@ export default function ZerifyCheckoutContainer({
           grossAmount: grossAmount ?? totalAmountToPay,
           zerifyFee: zerifyFee ?? 0,
           currency: 'INR',
-          payoutMethod: isCard ? 'card' : activeTab === 'NETBANKING' ? 'netbanking' : 'upi',
+          payoutMethod: 'upi',
+          upiId: upiId.trim(),
           saveDestination: true,
         };
-
-        if (activeTab === 'UPI') {
-          withdrawPayload.upiId = upiId.trim();
-        } else if (isCard) {
-          withdrawPayload.card = {
-            cardNumber: cleanCard,
-            cardHolderName: cardHolderName.trim() || 'Zerify Customer',
-            cardExpiryMm: cardExpiryMm || '03',
-            cardExpiryYy: cardExpiryYy || '28',
-            cardCvv: cvv.trim() || '123',
-          };
-        } else if (activeTab === 'NETBANKING') {
-          throw new Error('Bank account number and IFSC code are required for bank withdrawal.');
-        }
 
         const res = await fetch(`${apiUrl}/wallet/withdraw`, {
           method: 'POST',
@@ -425,7 +353,7 @@ export default function ZerifyCheckoutContainer({
         const withdrawRes = await res.json();
         setVerifiedOrderId(withdrawRes.referenceId || withdrawRes.transferId || `wd_${Date.now()}`);
         setCheckoutStatus('SUCCESS');
-        toastSuccess(`Successfully processed withdrawal of ${format(totalAmountToPay, { showDecimals: true })}!`);
+        toastSuccess(`Withdrawal of ${format(totalAmountToPay, { showDecimals: true })} requested.`);
         onSuccess?.(totalAmountToPay);
         return;
       }
@@ -477,14 +405,6 @@ export default function ZerifyCheckoutContainer({
         requestPayload.upiId = !showQrCode ? upiId.trim() : undefined;
         requestPayload.saveUpiId = !showQrCode ? saveUpiChoice : false;
         requestPayload.channel = showQrCode ? 'qrcode' : 'collect';
-      } else if (isCard) {
-        requestPayload.card = {
-          cardNumber: cleanCard,
-          cardHolderName: cardHolderName.trim() || 'Test',
-          cardExpiryMm: cardExpiryMm || '03',
-          cardExpiryYy: cardExpiryYy || '28',
-          cardCvv: cvv.trim() || '123',
-        };
       } else if (activeTab === 'NETBANKING') {
         requestPayload.bankCode = selectedBank.trim();
       }
@@ -497,18 +417,7 @@ export default function ZerifyCheckoutContainer({
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        let errMsg = errorData.message || 'Failed to initialize payment order';
-        const lower = errMsg.toLowerCase();
-        if (lower.includes('expired')) {
-          errMsg = 'Card has expired. Please check the expiration date.';
-        } else if (lower.includes('cvv')) {
-          errMsg = 'Invalid CVV security code provided.';
-        } else if (lower.includes('card_number') || lower.includes('checksum')) {
-          errMsg = 'Invalid card number or network unsupported.';
-        } else if (lower.includes('declined') || lower.includes('decline')) {
-          errMsg = 'Card was declined by the bank or payment test simulator.';
-        }
-        throw new Error(errMsg);
+        throw new Error(errorData.message || 'Failed to initialize payment order');
       }
 
       const orderData = await res.json();
@@ -631,6 +540,13 @@ export default function ZerifyCheckoutContainer({
         let verified = false;
         let finalOrderId = paymentId;
 
+        if (isCard) {
+          if (!orderData.paymentSessionId) throw new Error('Card checkout is not available right now. Please try again.');
+          const cashfree = await loadCashfreeSDK(isSandboxEnvironment() ? 'sandbox' : 'production');
+          // Resolves when the window closes. Its result is not proof of payment, so the status is checked below.
+          await cashfree.checkout({ paymentSessionId: orderData.paymentSessionId, redirectTarget: '_modal' });
+        }
+
         // If Cashfree returned a NetBanking payment redirect URL, open it in a new window/tab
         if (activeTab === 'NETBANKING' && orderData.paymentUrl && typeof window !== 'undefined') {
           window.open(orderData.paymentUrl, '_blank', 'noopener,noreferrer');
@@ -660,7 +576,9 @@ export default function ZerifyCheckoutContainer({
 
         if (!verified) {
           throw new Error(
-            `${activeTab === 'CARD' ? 'Card' : 'NetBanking'} payment verification timed out. Please try again.`,
+            isCard
+              ? 'We have not received your payment. If your card was charged, wait a few minutes before trying again.'
+              : 'NetBanking payment verification timed out. Please try again.',
           );
         }
 
@@ -687,8 +605,6 @@ export default function ZerifyCheckoutContainer({
       {/* LEFT PANEL: 3D Floating Cards & Navy Atmosphere */}
       <div className="md:col-span-5 h-[560px] max-h-[88vh] overflow-hidden hidden md:block">
         <Floating3DCardsAnimation
-          cardHolderName={cardHolderName}
-          cardNumber={cardNumber}
           isEscrow={isEscrowPayment}
         />
       </div>
@@ -730,7 +646,8 @@ export default function ZerifyCheckoutContainer({
             </div>
           </div>
 
-          {/* Three Payment Method Cards: UPI, Card, Net Banking (FIXED) */}
+          {/* Payment methods. Withdrawals here go to a UPI ID only. */}
+          {mode !== 'WITHDRAW' && (
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -777,6 +694,7 @@ export default function ZerifyCheckoutContainer({
               <span>Net Banking</span>
             </button>
           </div>
+          )}
 
           {/* Horizontal Line below the three cards */}
           <div className="w-full border-b border-slate-200 mt-3" />
@@ -786,16 +704,7 @@ export default function ZerifyCheckoutContainer({
         <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-5 pt-3">
           <form onSubmit={handleCheckoutSubmit} className="space-y-3">
             {activeTab === 'CARD' && (
-              <CardPaymentTab
-                cardNumber={cardNumber}
-                setCardNumber={setCardNumber}
-                cardHolderName={cardHolderName}
-                setCardHolderName={setCardHolderName}
-                expiryDate={expiryDate}
-                setExpiryDate={setExpiryDate}
-                cvv={cvv}
-                setCvv={setCvv}
-              />
+              <CardPaymentTab />
             )}
 
             {activeTab === 'UPI' && (
