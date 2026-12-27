@@ -29,6 +29,8 @@ describe('withdrawals', () => {
     expect(destinationProblem(bank)).toBe('');
     expect(destinationProblem({ ...bank, confirm: '000111223' })).not.toBe('');
     expect(destinationProblem({ ...bank, ifscCode: 'DEMO' })).not.toBe('');
+    // The server accepts 9 to 18 digits.
+    for (const accountNumber of ['1'.repeat(8), '1'.repeat(19)]) expect(destinationProblem({ ...bank, accountNumber, confirm: accountNumber })).toMatch(/9 to 18 digits/);
   });
 
   it('shows a withdrawal as money going out, without internal references', () => {

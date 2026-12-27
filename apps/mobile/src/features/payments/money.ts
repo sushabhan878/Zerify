@@ -27,7 +27,7 @@ export function destinationProblem(to: Destination): string {
   if (to.method === 'upi') return /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(to.upiId.trim()) ? '' : 'Enter a valid UPI ID, such as name@okhdfcbank.';
   if (!to.accountHolderName.trim()) return 'Enter the account holder’s name.';
   if (!to.bankName.trim()) return 'Enter the bank name.';
-  if (!/^\d{6,20}$/.test(to.accountNumber)) return 'Enter an account number with 6 to 20 digits.';
+  if (!/^\d{9,18}$/.test(to.accountNumber)) return 'Enter an account number with 9 to 18 digits.';
   if (to.accountNumber !== to.confirm) return 'The two account numbers are different.';
   return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(to.ifscCode) ? '' : 'Enter a valid 11-character IFSC code.';
 }
