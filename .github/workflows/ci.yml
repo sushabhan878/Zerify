@@ -114,16 +114,42 @@ jobs:
       - name: Run PostgreSQL tests
         run: npm run test --workspace=@zerify/backend -- --config test/integration/jest.config.cjs --runInBand
 
+  mobile:
+    name: Mobile app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm install --global npm@11.17.0
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:web
+
   gate:
     name: Zerify CI Gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [verify, migrations, postgres]
+    needs: [verify, migrations, postgres, mobile]
     if: ${{ always() }}
     env:
       VERIFY_RESULT: ${{ needs.verify.result }}
       MIGRATIONS_RESULT: ${{ needs.migrations.result }}
       POSTGRES_RESULT: ${{ needs.postgres.result }}
+      MOBILE_RESULT: ${{ needs.mobile.result }}
     steps:
       - name: Require all verification jobs to pass
-        run: test "$VERIFY_RESULT" = success && test "$MIGRATIONS_RESULT" = success && test "$POSTGRES_RESULT" = success
+        run: test "$VERIFY_RESULT" = success && test "$MIGRATIONS_RESULT" = success && test "$POSTGRES_RESULT" = success && test "$MOBILE_RESULT" = success
