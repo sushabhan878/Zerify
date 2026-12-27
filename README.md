@@ -54,6 +54,8 @@ Zerify/
 │   │   │       └── vip-access/  # VIP Waitlist Module
 │   │   └── test/                # Jest Integration Tests
 │   │
+│   ├── mobile/                  # Expo App for Android & iOS (see its README)
+│   │
 │   └── frontend/                # Next.js 15 Frontend App (Port 3000)
 │       ├── public/              # Static Assets & Hero Banners
 │       └── src/

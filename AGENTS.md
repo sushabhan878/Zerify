@@ -8,6 +8,7 @@ Zerify is an influencer marketing marketplace (India first, INR): brands run cam
 | --- | --- | --- |
 | `apps/backend` | NestJS 11 API under `/api/v1`, Prisma 5, PostgreSQL (Neon), Socket.IO | 4000 |
 | `apps/frontend` | Next.js 15 (App Router), React 18, Tailwind 3 | 3000 |
+| `apps/mobile` | Android and iOS app (Expo SDK 58, React 19). Installs on its own, outside the npm workspace: see its `README.md` | 8081 |
 | `apps/landing-page` | Marketing site (Next.js 15) | 3003 |
 | `apps/admin`, `apps/docs` | Placeholders (Next.js) | 3001, 3002 |
 | `packages/*` | Shared `types`, `ui`, `shared-utils`, `tsconfig`, `eslint-config` | |
